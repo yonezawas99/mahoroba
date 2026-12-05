@@ -7,7 +7,7 @@
 
 特に以下は全エージェント共通の禁止事項:
 
-- git コマンド（add / commit / push ほか）の実行（ユーザーが行う）
+- force push、ブランチ削除、履歴の書き換え（`main` への commit / push は修正のたびに行う）
 - SQL の文字列連結（必ず `prepare().bind()` を使う）
 - `wrangler.jsonc` の `keep_vars: true` の削除、`vars` の追加
 - シークレット実値のコミット、`public/` への非公開情報の配置

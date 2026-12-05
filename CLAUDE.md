@@ -6,7 +6,7 @@ Claude Code がプロジェクト全体を通じて参照するインデック�
 
 ## 最重要制約
 
-- **git コマンドはユーザーが実行する**。Claude は `git add` / `commit` / `push` を行わない（方針が変わったらここを書き換える）
+- **修正のたびに Claude が `git add` → `commit` → `push origin main` まで実施する**（2026-12-05 方針変更）。push で Workers Builds がデプロイする。force push・ブランチ削除・履歴の書き換えはしない
 - **D1 へのクエリは必ずプレースホルダ（`?`）+ `bind()` を使う**。文字列連結で SQL を組み立てない。動的な ORDER BY / LIMIT はホワイトリスト定数のみ
 - **`wrangler.jsonc` から `keep_vars: true` を外さない。`vars` を書かない**（ダッシュボードで登録した変数がデプロイで消える・上書きされる）。既定値は `src/env.ts` の `cfg()` に置く
 - **シークレットの実値をリポジトリに書かない**。`.env*` は gitignore 済み。登録先は Cloudflare ダッシュボード（シークレットは `npm run secrets` でも可）

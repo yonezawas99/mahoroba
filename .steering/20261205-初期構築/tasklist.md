@@ -16,7 +16,7 @@
 
 ## ユーザーが実施（手順は docs/インフラ構築手順.md）
 
-- [ ] git init とリモートへの push
+- [x] git init とリモートへの push（2026-12-05）
 - [ ] D1 `mahoroba` の作成（Database ID を Claude に伝える）
 - [ ] R2 `mahoroba-images` の作成と `img.mahoroba.page` の接続
 - [ ] Workers Builds の接続（Deploy command: `npm run deploy`）
