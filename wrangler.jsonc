@@ -19,7 +19,7 @@
     {
       "binding": "DB",
       "database_name": "mahoroba",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "79973c15-ac05-4f21-b640-c774fa2c95de",
       "migrations_dir": "migrations"
     }
   ],

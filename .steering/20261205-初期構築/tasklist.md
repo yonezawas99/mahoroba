@@ -11,16 +11,16 @@
 - [x] SES 送信とテストメール
 - [x] スクリプト: `hash-password` / `push-secrets`
 - [x] 確認: typecheck / dry-run / ローカルでの一通りの動作（ログイン・ロック・CSRF・パスワード変更・画像・ログアウト）
-- [ ] `wrangler.jsonc` に D1 の Database ID を記入（ユーザーから ID を受け取り次第）
+- [x] `wrangler.jsonc` に D1 の Database ID を記入（2026-12-05 ユーザーが記入）
 - [ ] 本番での動作確認結果を受けた修正
 
 ## ユーザーが実施（手順は docs/インフラ構築手順.md）
 
 - [x] git init とリモートへの push（2026-12-05）
-- [ ] D1 `mahoroba` の作成（Database ID を Claude に伝える）
-- [ ] R2 `mahoroba-images` の作成と `img.mahoroba.page` の接続
-- [ ] Workers Builds の接続（Deploy command: `npm run deploy`）
-- [ ] ドメイン `mahoroba.page` の接続
+- [x] D1 `mahoroba` の作成
+- [x] R2 `mahoroba-images` の作成と `img.mahoroba.page` の接続（バケットは作成済みだった）
+- [x] Workers Builds の接続（Deploy command: `npm run deploy`）
+- [x] ドメイン `mahoroba.page` の接続
 - [ ] Turnstile ウィジェットの作成
 - [ ] 変数・シークレットの登録
 - [ ] SES のドメイン検証・サンドボックス解除・IAM キー発行
