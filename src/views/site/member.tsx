@@ -1,14 +1,17 @@
 // 会員まわりのページ: ログイン / 登録 / 再設定 / マイページ / お気に入り / 購入希望 / お問い合わせ / 通報
+// 出品者メニュー・メッセージ・通知は seller.tsx
 import type { Child, FC } from 'hono/jsx';
 import type { Cfg } from '../../env';
 import type { Member } from '../../lib/member';
 import type { CardListing } from '../../lib/market';
+import type { Msg } from '../../lib/messages';
+import { MESSAGE_MAX } from '../../lib/messages';
 import { imageUrl, REPORT_REASONS, REQUEST_STATUS, yen } from '../../lib/market';
 import { Breadcrumbs, NoPaymentNote, PageHead, ProductCard, SiteLayout } from './parts';
 
-const jst = (iso: string) => new Date(new Date(iso).getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ').replace(/-/g, '/');
+export const jst = (iso: string) => new Date(new Date(iso).getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ').replace(/-/g, '/');
 
-const Errors: FC<{ errors?: string[] }> = ({ errors }) =>
+export const Errors: FC<{ errors?: string[] }> = ({ errors }) =>
   errors && errors.length ? (
     <ul class="alert alert--error" role="alert">
       {errors.map((e) => (
@@ -17,7 +20,7 @@ const Errors: FC<{ errors?: string[] }> = ({ errors }) =>
     </ul>
   ) : null;
 
-const Field: FC<{ label: string; hint?: string; required?: boolean; children?: Child }> = ({ label, hint, required, children }) => (
+export const Field: FC<{ label: string; hint?: string; required?: boolean; children?: Child }> = ({ label, hint, required, children }) => (
   <label class="field">
     <span class="field__label">
       {label}
@@ -145,24 +148,48 @@ export const MessagePage: FC<{ conf: Cfg; path: string; title: string; text: str
   </FormPage>
 );
 
-const ACCOUNT_MENU = [
-  { href: '/account', label: 'マイページ' },
-  { href: '/requests', label: '購入希望' },
-  { href: '/favorites', label: 'お気に入り' },
-  { href: '/account/profile', label: 'プロフィール' },
-  { href: '/account/settings', label: 'パスワード変更' },
+type MenuItem = { href: string; label: string; exact?: boolean; badge?: number };
+const accountMenu = (me: Member): { title?: string; items: MenuItem[] }[] => [
+  {
+    items: [
+      { href: '/account', label: 'マイページ', exact: true },
+      { href: '/notifications', label: '通知', badge: me.unread },
+      { href: '/messages', label: 'メッセージ' },
+      { href: '/requests', label: '購入希望' },
+      { href: '/favorites', label: 'お気に入り' },
+      { href: '/account/profile', label: 'プロフィール' },
+      { href: '/account/settings', label: '設定' },
+    ],
+  },
+  {
+    title: '出品者メニュー',
+    items: me.seller_id
+      ? [
+          { href: '/seller', label: '出品者ホーム', exact: true },
+          { href: '/seller/listings', label: '出品の管理' },
+          { href: '/seller/requests', label: '届いた購入希望' },
+          { href: '/seller/profile', label: '出品者プロフィール' },
+        ]
+      : [{ href: '/seller/start', label: '出品をはじめる' }],
+  },
 ];
 
 /** マイページ系の共通レイアウト（左メニュー + 本文。スマホはメニューを横スクロール） */
-const AccountLayout: FC<{ conf: Cfg; path: string; title: string; notice?: string; errors?: string[]; children?: Child }> = ({ conf, path, title, notice, errors, children }) => (
+export const AccountLayout: FC<{ conf: Cfg; me: Member; path: string; title: string; crumbs?: { href?: string; label: string }[]; notice?: string; errors?: string[]; children?: Child }> = ({ conf, me, path, title, crumbs, notice, errors, children }) => (
   <SiteLayout conf={conf} title={title} path={path} noindex>
-    <Breadcrumbs items={path === '/account' ? [{ label: 'マイページ' }] : [{ href: '/account', label: 'マイページ' }, { label: title }]} />
+    <Breadcrumbs items={crumbs || (path === '/account' ? [{ label: 'マイページ' }] : [{ href: '/account', label: 'マイページ' }, { label: title }])} />
     <div class="container account">
       <nav class="account__nav" aria-label="マイページメニュー">
-        {ACCOUNT_MENU.map((m) => (
-          <a class={path === m.href || (m.href !== '/account' && path.startsWith(m.href)) ? 'is-current' : ''} href={m.href}>
-            {m.label}
-          </a>
+        {accountMenu(me).map((g) => (
+          <>
+            {g.title && <p class="account__nav-title">{g.title}</p>}
+            {g.items.map((m) => (
+              <a class={path === m.href || (!m.exact && path.startsWith(m.href + '/')) ? 'is-current' : ''} href={m.href}>
+                {m.label}
+                {!!m.badge && <span class="count">{m.badge}</span>}
+              </a>
+            ))}
+          </>
         ))}
         <form method="post" action="/logout">
           <button type="submit">ログアウト</button>
@@ -178,8 +205,44 @@ const AccountLayout: FC<{ conf: Cfg; path: string; title: string; notice?: strin
   </SiteLayout>
 );
 
-export const AccountPage: FC<{ conf: Cfg; me: Member; notice?: string; counts: { requests: number; favorites: number } }> = ({ conf, me, notice, counts }) => (
-  <AccountLayout conf={conf} path="/account" title="マイページ" notice={notice}>
+/** メッセージのやり取り。mine = 自分側の送信者、names = 送信者ごとの表示名 */
+export const Thread: FC<{ msgs: Msg[]; mine: Msg['sender']; names: Partial<Record<Msg['sender'], string>>; action: string; closed?: string; title?: string }> = ({ msgs, mine, names, action, closed, title = 'メッセージ' }) => (
+  <section class="thread" id="thread">
+    <h2 class="thread__title">{title}</h2>
+    {msgs.length > 0 ? (
+      <ol class="thread__list">
+        {msgs.map((m) => (
+          <li class={`msg msg--${m.sender === mine ? 'mine' : m.sender === 'admin' ? 'admin' : 'other'}`}>
+            <p class="msg__meta">
+              <span class="msg__name">{m.sender === mine ? 'あなた' : names[m.sender] || ''}</span>
+              <time datetime={m.created_at}>{jst(m.created_at)}</time>
+            </p>
+            <p class="msg__body">{m.body}</p>
+          </li>
+        ))}
+      </ol>
+    ) : (
+      <p class="thread__empty">まだメッセージはありません。</p>
+    )}
+    {closed ? (
+      <p class="note">{closed}</p>
+    ) : (
+      <form class="thread__form form" method="post" action={action}>
+        <Field label="メッセージを書く" hint={`${MESSAGE_MAX.toLocaleString('ja-JP')} 字まで。住所・電話番号などの個人情報や、サイト外での取引への誘導は書かないでください。安全のため、運営が内容を確認することがあります。`}>
+          <textarea name="body" rows={4} maxlength={MESSAGE_MAX} required></textarea>
+        </Field>
+        <button class="btn btn--primary" type="submit">
+          送信する
+        </button>
+      </form>
+    )}
+  </section>
+);
+
+export type AccountCounts = { requests: number; favorites: number; seller_requests: number; listings: number };
+
+export const AccountPage: FC<{ conf: Cfg; me: Member; notice?: string; counts: AccountCounts }> = ({ conf, me, notice, counts }) => (
+  <AccountLayout conf={conf} me={me} path="/account" title="マイページ" notice={notice}>
     <p class="account__hello">{me.display_name || me.email} さん</p>
     {!me.email_verified_at && (
       <div class="alert alert--warn">
@@ -192,6 +255,10 @@ export const AccountPage: FC<{ conf: Cfg; me: Member; notice?: string; counts: {
       </div>
     )}
     <div class="tile-grid">
+      <a class="tile" href="/notifications">
+        <strong>{me.unread}</strong>
+        <span>未読の通知</span>
+      </a>
       <a class="tile" href="/requests">
         <strong>{counts.requests}</strong>
         <span>購入希望</span>
@@ -200,16 +267,29 @@ export const AccountPage: FC<{ conf: Cfg; me: Member; notice?: string; counts: {
         <strong>{counts.favorites}</strong>
         <span>お気に入り</span>
       </a>
-      <a class="tile" href="/seller/start">
-        <strong>出品</strong>
-        <span>出品者の事前登録</span>
-      </a>
+      {me.seller_id ? (
+        <>
+          <a class="tile" href="/seller/requests">
+            <strong>{counts.seller_requests}</strong>
+            <span>対応待ちの購入希望（出品者）</span>
+          </a>
+          <a class="tile" href="/seller/listings">
+            <strong>{counts.listings}</strong>
+            <span>出品</span>
+          </a>
+        </>
+      ) : (
+        <a class="tile" href="/seller/start">
+          <strong>出品</strong>
+          <span>出品をはじめる</span>
+        </a>
+      )}
     </div>
   </AccountLayout>
 );
 
 export const ProfilePage: FC<{ conf: Cfg; me: Member; notice?: string; errors?: string[] }> = ({ conf, me, notice, errors }) => (
-  <AccountLayout conf={conf} path="/account/profile" title="プロフィール" notice={notice} errors={errors}>
+  <AccountLayout conf={conf} me={me} path="/account/profile" title="プロフィール" notice={notice} errors={errors}>
     <form method="post" action="/account/profile" class="form form--narrow">
       <Field label="メールアドレス" hint="変更をご希望の場合はお問い合わせください。">
         <input type="email" value={me.email} disabled />
@@ -224,24 +304,70 @@ export const ProfilePage: FC<{ conf: Cfg; me: Member; notice?: string; errors?: 
   </AccountLayout>
 );
 
-export const SettingsPage: FC<{ conf: Cfg; notice?: string; errors?: string[] }> = ({ conf, notice, errors }) => (
-  <AccountLayout conf={conf} path="/account/settings" title="パスワード変更" notice={notice} errors={errors}>
-    <form method="post" action="/account/settings" class="form form--narrow">
-      <Field label="現在のパスワード">
+export const SettingsPage: FC<{ conf: Cfg; me: Member; notice?: string; errors?: string[] }> = ({ conf, me, notice, errors }) => (
+  <AccountLayout conf={conf} me={me} path="/account/settings" title="設定" notice={notice} errors={errors}>
+    <section class="setting">
+      <h2 class="setting__title">メール通知</h2>
+      <form method="post" action="/account/notify" class="form form--narrow">
+        <label class="check">
+          <input type="checkbox" name="mail_notify" value="1" checked={!!me.mail_notify} />
+          <span>メッセージ・購入希望・審査結果の通知をメールでも受け取る</span>
+        </label>
+        <p class="field__hint">止めても、サイト内の「通知」には届きます。登録の確認など大切なご連絡はメールでお送りします。</p>
+        <button class="btn btn--primary" type="submit">
+          保存する
+        </button>
+      </form>
+    </section>
+    <section class="setting">
+      <h2 class="setting__title">パスワード変更</h2>
+      <form method="post" action="/account/settings" class="form form--narrow">
+        <Field label="現在のパスワード">
+          <input type="password" name="current" autocomplete="current-password" maxlength={128} required />
+        </Field>
+        <Field label="新しいパスワード" hint="10 文字以上。英字と数字を両方含めてください。">
+          <input type="password" name="password" autocomplete="new-password" minlength={10} maxlength={128} required />
+        </Field>
+        <button class="btn btn--primary" type="submit">
+          変更する
+        </button>
+      </form>
+    </section>
+    <section class="setting">
+      <h2 class="setting__title">退会</h2>
+      <p class="note">退会すると、ログインできなくなり、出品は公開されなくなります。</p>
+      <a class="btn btn--ghost" href="/account/leave">
+        退会の手続きへ
+      </a>
+    </section>
+  </AccountLayout>
+);
+
+export const LeavePage: FC<{ conf: Cfg; me: Member; errors?: string[] }> = ({ conf, me, errors }) => (
+  <AccountLayout conf={conf} me={me} path="/account/leave" title="退会" errors={errors}>
+    <ul class="doc-list">
+      <li>退会すると、このアカウントではログインできなくなります。</li>
+      <li>お気に入り・通知は削除されます。出品者として登録している場合、出品は公開されなくなります。</li>
+      <li>やり取りの記録（購入希望・メッセージ）は、トラブル対応のため一定期間保管します。</li>
+      <li>進行中の購入希望がある場合は、先に相手へご連絡ください。</li>
+    </ul>
+    <form method="post" action="/account/leave" class="form form--narrow">
+      <Field label="パスワード" hint="確認のため、現在のパスワードを入力してください。">
         <input type="password" name="current" autocomplete="current-password" maxlength={128} required />
       </Field>
-      <Field label="新しいパスワード" hint="10 文字以上。英字と数字を両方含めてください。">
-        <input type="password" name="password" autocomplete="new-password" minlength={10} maxlength={128} required />
-      </Field>
-      <button class="btn btn--primary" type="submit">
-        変更する
+      <label class="check">
+        <input type="checkbox" name="confirm" value="1" required />
+        <span>上記を確認し、退会します</span>
+      </label>
+      <button class="btn btn--danger" type="submit">
+        退会する
       </button>
     </form>
   </AccountLayout>
 );
 
-export const FavoritesPage: FC<{ conf: Cfg; items: CardListing[] }> = ({ conf, items }) => (
-  <AccountLayout conf={conf} path="/favorites" title="お気に入り">
+export const FavoritesPage: FC<{ conf: Cfg; me: Member; items: CardListing[] }> = ({ conf, me, items }) => (
+  <AccountLayout conf={conf} me={me} path="/favorites" title="お気に入り">
     {items.length > 0 ? (
       <div class="product-grid product-grid--list">
         {items.map((item) => (
@@ -259,10 +385,10 @@ export const FavoritesPage: FC<{ conf: Cfg; items: CardListing[] }> = ({ conf, i
   </AccountLayout>
 );
 
-export type RequestRow = { id: number; status: string; message: string; created_at: string; listing_id: number; title: string; price: number; image_key: string | null; seller_name: string };
+export type RequestRow = { id: number; status: string; message: string; created_at: string; listing_id: number; title: string; price: number; image_key: string | null; seller_name: string; buyer_name?: string };
 
-export const RequestsPage: FC<{ conf: Cfg; rows: RequestRow[]; next: number | null }> = ({ conf, rows, next }) => (
-  <AccountLayout conf={conf} path="/requests" title="購入希望">
+export const RequestsPage: FC<{ conf: Cfg; me: Member; rows: RequestRow[]; next: number | null }> = ({ conf, me, rows, next }) => (
+  <AccountLayout conf={conf} me={me} path="/requests" title="購入希望">
     <NoPaymentNote />
     {rows.length > 0 ? (
       <ul class="request-list">
@@ -299,8 +425,11 @@ export const RequestsPage: FC<{ conf: Cfg; rows: RequestRow[]; next: number | nu
   </AccountLayout>
 );
 
-export const RequestDetailPage: FC<{ conf: Cfg; r: RequestRow; notice?: string }> = ({ conf, r, notice }) => (
-  <AccountLayout conf={conf} path={`/requests/${r.id}`} title="購入希望の詳細" notice={notice}>
+/** やり取りを続けられる状態か（完了・辞退・キャンセル後は書き込めない） */
+export const requestOpen = (status: string): boolean => !['completed', 'declined', 'cancelled'].includes(status);
+
+export const RequestDetailPage: FC<{ conf: Cfg; me: Member; r: RequestRow; msgs: Msg[]; notice?: string; errors?: string[] }> = ({ conf, me, r, msgs, notice, errors }) => (
+  <AccountLayout conf={conf} me={me} path={`/requests/${r.id}`} title="購入希望の詳細" crumbs={[{ href: '/account', label: 'マイページ' }, { href: '/requests', label: '購入希望' }, { label: '詳細' }]} notice={notice} errors={errors}>
     <dl class="spec">
       <dt>状態</dt>
       <dd>
@@ -320,7 +449,7 @@ export const RequestDetailPage: FC<{ conf: Cfg; r: RequestRow; notice?: string }
       <dd class="prose">{r.message || '（なし）'}</dd>
     </dl>
     <NoPaymentNote />
-    <p class="note">内容を確認のうえ、登録のメールアドレスにご連絡します。</p>
+    <Thread msgs={msgs} mine="buyer" names={{ seller: r.seller_name, admin: `${conf.siteName} 運営` }} action={`/requests/${r.id}/messages`} closed={requestOpen(r.status) ? undefined : 'この購入希望は終了しているため、メッセージは送れません。'} title="出品者とのメッセージ" />
     {r.status === 'requested' && (
       <form method="post" action={`/requests/${r.id}/cancel`}>
         <button class="btn btn--ghost" type="submit">
@@ -416,34 +545,4 @@ export const ReportPage: FC<{ conf: Cfg; item: { id: number; title: string }; er
       </button>
     </form>
   </FormPage>
-);
-
-export const SellerStartPage: FC<{ conf: Cfg }> = ({ conf }) => (
-  <SiteLayout conf={conf} title="出品者の事前登録" path="/seller/start">
-    <Breadcrumbs items={[{ label: '出品者の事前登録' }]} />
-    <PageHead title="出品者の事前登録" lead="あなたの特別な力や作品を、必要としている誰かへ。" />
-    <div class="container">
-      <div class="doc">
-        <p>出品の機能は準備中です。現在は事前登録を受け付けており、公開の準備ができしだい、運営からご連絡します。</p>
-        <h2>事前登録の方法</h2>
-        <ol>
-          <li>下のボタンからお問い合わせフォームを開きます。</li>
-          <li>出品したい内容（占い・ご祈祷・天然石・お守り など）と、活動のご紹介をお書きください。</li>
-          <li>運営が内容を確認し、メールでご連絡します。</li>
-        </ol>
-        <p>
-          <a class="btn btn--primary btn--lg" href="/contact?subject=seller">
-            事前登録を申し込む
-          </a>
-        </p>
-        <p>
-          出品できるもの・表現のルールは<a href="/guidelines">出品ガイドライン</a>、流れと手数料は<a href="/guide/sell">出品者ガイド</a>をご覧ください。
-        </p>
-      </div>
-    </div>
-  </SiteLayout>
-);
-
-export const ComingSoonPage: FC<{ conf: Cfg; path: string; title: string; text: string }> = ({ conf, path, title, text }) => (
-  <MessagePage conf={conf} path={path} title={title} text={text} link={{ href: '/account', label: 'マイページへ' }} />
 );

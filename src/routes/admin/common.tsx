@@ -20,6 +20,12 @@ const FLASH: Record<string, Flash> = {
   up: { type: 'success', text: '画像をアップロードしました。' },
   mail: { type: 'success', text: 'テストメールを送信しました。' },
   inuse: { type: 'error', text: '使用中のため削除できません。' },
+  sent: { type: 'success', text: '送信しました。' },
+  banned: { type: 'success', text: '利用停止にしました。' },
+  unbanned: { type: 'success', text: '利用停止を解除しました。' },
+  loggedout: { type: 'success', text: 'すべての端末からログアウトさせました。' },
+  empty: { type: 'error', text: '内容を入力してください。' },
+  reason: { type: 'error', text: '理由を入力してください。' },
   notfound: { type: 'error', text: '対象が見つかりません。' },
 };
 
@@ -29,10 +35,11 @@ async function navCounts(db: D1Database): Promise<NavCounts> {
       `SELECT (SELECT COUNT(*) FROM listings WHERE status = 'pending') AS pending,
               (SELECT COUNT(*) FROM reports  WHERE status = 'open')    AS reports,
               (SELECT COUNT(*) FROM contacts WHERE status = 'open')    AS contacts,
-              (SELECT COUNT(*) FROM purchase_requests WHERE status = 'requested') AS requests`
+              (SELECT COUNT(*) FROM purchase_requests WHERE status = 'requested') AS requests,
+              (SELECT COUNT(*) FROM users WHERE support_pending = 1) AS support`
     )
     .first<NavCounts>();
-  return row ?? { pending: 0, reports: 0, contacts: 0, requests: 0 };
+  return row ?? { pending: 0, reports: 0, contacts: 0, requests: 0, support: 0 };
 }
 
 export type PageOpts = { errors?: string[]; status?: 200 | 400 | 404; action?: { href: string; label: string } };
@@ -90,3 +97,14 @@ export const beforeOf = (c: C): number => {
 };
 
 export const slugOk = (s: string): boolean => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s) && s.length <= 60;
+
+/** メッセージに、入力した管理ユーザーの名前を付けて読む（古い順・最大 200 件） */
+export type AdminMsg = { id: number; sender: string; body: string; created_at: string; admin_name: string | null };
+export async function adminThread(db: D1Database, by: { requestId: number } | { userId: number }): Promise<AdminMsg[]> {
+  const where = 'requestId' in by ? 'm.request_id = ?' : 'm.user_id = ? AND m.request_id IS NULL';
+  const { results } = await db
+    .prepare(`SELECT m.id, m.sender, m.body, m.created_at, COALESCE(NULLIF(a.display_name, ''), a.username) AS admin_name FROM messages m LEFT JOIN admin_users a ON a.id = m.author_admin_id WHERE ${where} ORDER BY m.id DESC LIMIT 200`)
+    .bind('requestId' in by ? by.requestId : by.userId)
+    .all<AdminMsg>();
+  return results.reverse();
+}

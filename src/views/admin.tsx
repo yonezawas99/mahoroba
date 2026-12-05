@@ -5,7 +5,7 @@ import type { AdminUser } from '../env';
 import { ADMIN_BASE } from '../lib/auth';
 
 export type Flash = { type: 'success' | 'error'; text: string };
-export type NavCounts = { pending: number; reports: number; contacts: number; requests: number };
+export type NavCounts = { pending: number; reports: number; contacts: number; requests: number; support: number };
 
 const Icon: FC<{ name: string }> = ({ name }) => (
   <svg class="icon" aria-hidden="true" focusable="false">
@@ -87,6 +87,17 @@ const navItems = (n: NavCounts): NavItem[] => [
   { href: '/sellers', label: '出品者', icon: 'a-store' },
   { href: '/users', label: '会員', icon: 'a-users' },
   {
+    href: '/messages',
+    label: 'メッセージ',
+    icon: 'message',
+    badge: n.support,
+    children: [
+      { href: '/messages', label: '運営あて', badge: n.support },
+      { href: '/messages/all', label: 'すべてのやり取り' },
+      { href: '/announcements', label: 'お知らせ' },
+    ],
+  },
+  {
     href: '/categories',
     label: '分類',
     icon: 'a-folder',
@@ -106,6 +117,7 @@ const navItems = (n: NavCounts): NavItem[] => [
     icon: 'a-settings',
     children: [
       { href: '/settings', label: '設定状況・テストメール' },
+      { href: '/logs', label: '操作履歴' },
       { href: '/password', label: 'パスワード変更' },
     ],
   },
@@ -270,3 +282,22 @@ export const dateJst = (iso: string | null | undefined): string => {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 };
+
+/** メッセージのやり取り（古い順）。names = 送信者の種類ごとの表示名 */
+export const MessageLog: FC<{ msgs: { id: number; sender: string; body: string; created_at: string; admin_name?: string | null }[]; names: Record<string, string> }> = ({ msgs, names }) =>
+  msgs.length ? (
+    <ol class="msg-log">
+      {msgs.map((m) => (
+        <li class={`msg-log__item msg-log__item--${m.sender}`}>
+          <p class="msg-log__meta">
+            <strong>{names[m.sender] || m.sender}</strong>
+            {m.admin_name && <span class="msg-log__by">（入力: {m.admin_name}）</span>}
+            <time>{dateJst(m.created_at)}</time>
+          </p>
+          <p class="msg-log__body">{m.body}</p>
+        </li>
+      ))}
+    </ol>
+  ) : (
+    <p class="empty">まだメッセージはありません。</p>
+  );

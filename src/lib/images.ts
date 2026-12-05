@@ -16,9 +16,10 @@ function sniff(b: Uint8Array): { mime: string; ext: string } | null {
   return null;
 }
 
-export async function saveImage(env: Bindings, file: File, userId: number): Promise<{ ok: true; key: string } | { ok: false; error: string }> {
+/** userId は管理ユーザーの id。会員がアップロードしたものは null */
+export async function saveImage(env: Bindings, file: File, userId: number | null, maxBytes = MAX_IMAGE_BYTES): Promise<{ ok: true; key: string } | { ok: false; error: string }> {
   if (file.size === 0) return { ok: false, error: 'ファイルを選択してください' };
-  if (file.size > MAX_IMAGE_BYTES) return { ok: false, error: '10MB 以下の画像にしてください' };
+  if (file.size > maxBytes) return { ok: false, error: `${Math.floor(maxBytes / 1024 / 1024)}MB 以下の画像にしてください` };
   const buf = await file.arrayBuffer();
   const kind = sniff(new Uint8Array(buf, 0, Math.min(12, buf.byteLength)));
   if (!kind) return { ok: false, error: 'JPEG / PNG / GIF / WebP のみアップロードできます' };

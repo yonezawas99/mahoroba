@@ -5,6 +5,7 @@ import { cfg } from '../../env';
 import { ADMIN_BASE } from '../../lib/auth';
 import type { ListingStatus, ListingType } from '../../lib/market';
 import { DETAIL_FIELDS, imageUrl, LISTING_STATUSES, LISTING_TYPES, STATUS_LABEL, TYPE_LABEL, TYPE_LONG_LABEL, yen } from '../../lib/market';
+import { logAdmin, notify } from '../../lib/notify';
 import { nowIso } from '../../lib/util';
 import { Badge, Csrf, Pager, PostButton, Row, SearchForm, Tabs, Thumb, dateJst } from '../../views/admin';
 import type { Body, C } from './common';
@@ -167,6 +168,15 @@ async function formPage(c: C, title: string, action: string, v: FormValues, exis
     db.prepare('SELECT id, name FROM wishes ORDER BY sort_order, id'),
   ]);
   const catRows = cats.results as { id: number; parent_id: number | null; name: string }[];
+  const data = existing
+    ? await db
+        .prepare(
+          `SELECT (SELECT COUNT(*) FROM favorites WHERE listing_id = ?) AS favorites, (SELECT COUNT(*) FROM purchase_requests WHERE listing_id = ?) AS requests,
+                  (SELECT COUNT(*) FROM reports WHERE target_type = 'listing' AND target_id = ?) AS reports, (SELECT COUNT(*) FROM listing_images WHERE listing_id = ?) AS images`
+        )
+        .bind(existing.id, existing.id, existing.id, existing.id)
+        .first<{ favorites: number; requests: number; reports: number; images: number }>()
+    : null;
   const conf = cfg(c.env);
   const img = imageUrl(conf, v.image_key);
   return adminPage(
@@ -295,6 +305,30 @@ async function formPage(c: C, title: string, action: string, v: FormValues, exis
             </button>
           </div>
         </section>
+        {existing && data && (
+          <section class="panel">
+            <h2 class="panel__title">データ</h2>
+            <dl class="meta">
+              <dt>お気に入り</dt>
+              <dd>{data.favorites} 件</dd>
+              <dt>購入希望</dt>
+              <dd>
+                <a href={`${ADMIN_BASE}/requests?listing=${existing.id}`}>{data.requests} 件</a>
+              </dd>
+              <dt>通報</dt>
+              <dd>{data.reports} 件</dd>
+              <dt>画像</dt>
+              <dd>{data.images} 枚</dd>
+            </dl>
+            {existing.status === 'published' && (
+              <p>
+                <a href={`/items/${existing.id}`} target="_blank" rel="noopener">
+                  公開ページを見る
+                </a>
+              </p>
+            )}
+          </section>
+        )}
         <section class="panel">
           <h2 class="panel__title">トップページ</h2>
           <label class="check">
@@ -405,6 +439,18 @@ listings.post('/:id{[0-9]+}', async (c) => {
   const body = (await c.req.parseBody()) as Body;
   const { v, errors } = await readForm(c, body, row);
   if (errors.length) return formPage(c, '出品を編集', `/listings/${id}`, v, row, errors);
+  // 審査の結果（公開・差し戻し・公開停止）は記録し、会員の出品者に知らせる
+  if (v.status !== row.status && (v.status === 'published' || v.status === 'rejected' || v.status === 'suspended')) {
+    const owner = await c.env.DB.prepare('SELECT user_id FROM sellers WHERE id = ?').bind(v.seller_id).first<{ user_id: number | null }>();
+    await logAdmin(c, `出品を${STATUS_LABEL[v.status]}に`, 'listing', id, v.review_note || v.title);
+    const note =
+      v.status === 'published'
+        ? { title: `「${v.title}」が公開されました`, body: '審査が完了し、サイトに公開されました。', link: `/items/${id}` }
+        : v.status === 'rejected'
+          ? { title: `「${v.title}」は差し戻しになりました`, body: `運営から: ${v.review_note}\n内容を直して、もう一度審査に出してください。`, link: `/seller/listings/${id}` }
+          : { title: `「${v.title}」の公開を停止しました`, body: `運営から: ${v.review_note}`, link: `/seller/listings/${id}` };
+    await notify(c, owner?.user_id, { kind: 'review', ...note });
+  }
   const isDemo = flag(body, 'is_demo');
   const now = nowIso();
   // 初めて公開にしたときだけ公開日時を入れる（新着の並びに使う）

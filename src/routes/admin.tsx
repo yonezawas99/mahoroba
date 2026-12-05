@@ -9,11 +9,14 @@ import { sendMail, sesConfigured } from '../lib/ses';
 import { createSession, destroySession, loadSession, revokeOtherSessions } from '../lib/session';
 import { verifyTurnstile } from '../lib/turnstile';
 import { clientIp, isValidEmail, nowIso, timingSafeEqual } from '../lib/util';
-import { Csrf, LoginPage, PostButton, Row, dateJst } from '../views/admin';
+import { REQUEST_STATUS, STATUS_LABEL } from '../lib/market';
+import type { ListingStatus } from '../lib/market';
+import { Badge, Csrf, LoginPage, PostButton, Row, dateJst } from '../views/admin';
 import type { Body, C } from './admin/common';
 import { adminPage, back, str } from './admin/common';
 import { inbox } from './admin/inbox';
 import { listings } from './admin/listings';
+import { moderation } from './admin/moderation';
 import { sellers } from './admin/sellers';
 import { taxonomy } from './admin/taxonomy';
 import { users } from './admin/users';
@@ -75,43 +78,222 @@ admin.route('/users', users);
 admin.route('/', taxonomy);
 admin.route('/', inbox);
 admin.route('/wants', wants);
+admin.route('/', moderation);
 
 // ---- ダッシュボード ----
 const dashboard = async (c: C) => {
-  const e = c.env;
-  const conf = cfg(e);
-  const n = await e.DB.prepare(
-    `SELECT (SELECT COUNT(*) FROM listings WHERE status = 'pending')   AS pending,
-            (SELECT COUNT(*) FROM listings WHERE status = 'published') AS published,
-            (SELECT COUNT(*) FROM listings WHERE is_demo = 1)          AS demo,
-            (SELECT COUNT(*) FROM sellers)                             AS sellers,
-            (SELECT COUNT(*) FROM users)                               AS users,
-            (SELECT COUNT(*) FROM purchase_requests WHERE status = 'requested') AS requests,
-            (SELECT COUNT(*) FROM reports  WHERE status = 'open')      AS reports,
-            (SELECT COUNT(*) FROM contacts WHERE status = 'open')      AS contacts`
-  ).first<Record<string, number>>();
-  const stats = [
-    { label: '審査待ちの出品', value: n?.pending ?? 0, href: '/listings?status=pending', alert: true },
-    { label: '公開中の出品', value: n?.published ?? 0, href: '/listings?status=published' },
-    { label: '出品者', value: n?.sellers ?? 0, href: '/sellers' },
-    { label: '会員', value: n?.users ?? 0, href: '/users' },
-    { label: '新しい購入希望', value: n?.requests ?? 0, href: '/requests?status=requested' },
-    { label: '未対応の通報', value: n?.reports ?? 0, href: '/reports', alert: true },
-    { label: '未対応のお問い合わせ', value: n?.contacts ?? 0, href: '/contacts', alert: true },
+  const db = c.env.DB;
+  const d1 = new Date(Date.now() - 86400000).toISOString();
+  const d7 = new Date(Date.now() - 7 * 86400000).toISOString();
+  const d30 = new Date(Date.now() - 30 * 86400000).toISOString();
+  const [nQ, periodQ, statusQ, reqQ, userQ, pendingQ, topQ] = await db.batch([
+    db.prepare(
+      `SELECT (SELECT COUNT(*) FROM listings WHERE status = 'pending')   AS pending,
+              (SELECT COUNT(*) FROM listings WHERE status = 'published') AS published,
+              (SELECT COUNT(*) FROM listings WHERE is_demo = 1)          AS demo,
+              (SELECT COUNT(*) FROM sellers)                             AS sellers,
+              (SELECT COUNT(*) FROM sellers WHERE user_id IS NOT NULL)   AS member_sellers,
+              (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL)      AS users,
+              (SELECT COUNT(*) FROM users WHERE status = 'suspended' AND deleted_at IS NULL) AS suspended,
+              (SELECT COUNT(*) FROM users WHERE support_pending = 1)     AS support,
+              (SELECT COUNT(*) FROM purchase_requests WHERE status = 'requested') AS requests,
+              (SELECT COUNT(*) FROM reports  WHERE status = 'open')      AS reports,
+              (SELECT COUNT(*) FROM contacts WHERE status = 'open')      AS contacts`
+    ),
+    // 期間ごとの件数（直近 24 時間 / 7 日 / 30 日）。30 日分だけを読んで数える
+    db
+      .prepare(
+        `SELECT 'users' AS k, COALESCE(SUM(created_at > ?), 0) AS d1, COALESCE(SUM(created_at > ?), 0) AS d7, COUNT(*) AS d30 FROM users WHERE created_at > ?
+         UNION ALL SELECT 'requests', COALESCE(SUM(created_at > ?), 0), COALESCE(SUM(created_at > ?), 0), COUNT(*) FROM purchase_requests WHERE created_at > ?
+         UNION ALL SELECT 'listings', COALESCE(SUM(created_at > ?), 0), COALESCE(SUM(created_at > ?), 0), COUNT(*) FROM listings WHERE created_at > ?
+         UNION ALL SELECT 'messages', COALESCE(SUM(created_at > ?), 0), COALESCE(SUM(created_at > ?), 0), COUNT(*) FROM messages WHERE created_at > ?
+         UNION ALL SELECT 'favorites', COALESCE(SUM(created_at > ?), 0), COALESCE(SUM(created_at > ?), 0), COUNT(*) FROM favorites WHERE created_at > ?`
+      )
+      .bind(d1, d7, d30, d1, d7, d30, d1, d7, d30, d1, d7, d30, d1, d7, d30),
+    db.prepare('SELECT status, COUNT(*) AS n FROM listings GROUP BY status'),
+    db.prepare('SELECT r.id, r.status, r.created_at, l.title, u.display_name AS buyer_name, s.name AS seller_name, s.is_managed FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id JOIN sellers s ON s.id = r.seller_id ORDER BY r.id DESC LIMIT 6'),
+    db.prepare('SELECT u.id, u.email, u.display_name, u.email_verified_at, u.created_at FROM users u WHERE u.deleted_at IS NULL ORDER BY u.id DESC LIMIT 6'),
+    db.prepare("SELECT l.id, l.title, l.updated_at, s.name AS seller_name FROM listings l JOIN sellers s ON s.id = l.seller_id WHERE l.status = 'pending' ORDER BY l.updated_at LIMIT 6"),
+    db.prepare(
+      `SELECT l.id, l.title, s.name AS seller_name, (SELECT COUNT(*) FROM favorites f WHERE f.listing_id = l.id) AS favorites, (SELECT COUNT(*) FROM purchase_requests r WHERE r.listing_id = l.id) AS requests
+         FROM listings l JOIN sellers s ON s.id = l.seller_id WHERE l.status = 'published' ORDER BY requests DESC, favorites DESC, l.id DESC LIMIT 6`
+    ),
+  ]);
+  const n = (nQ.results as Record<string, number>[])[0] || {};
+  const period = Object.fromEntries((periodQ.results as { k: string; d1: number; d7: number; d30: number }[]).map((r) => [r.k, r]));
+  const byStatus = Object.fromEntries((statusQ.results as { status: string; n: number }[]).map((r) => [r.status, r.n]));
+  const requests = reqQ.results as { id: number; status: string; created_at: string; title: string; buyer_name: string; seller_name: string; is_managed: number }[];
+  const newUsers = userQ.results as { id: number; email: string; display_name: string; email_verified_at: string | null; created_at: string }[];
+  const pending = pendingQ.results as { id: number; title: string; updated_at: string; seller_name: string }[];
+  const top = topQ.results as { id: number; title: string; seller_name: string; favorites: number; requests: number }[];
+  const todo = [
+    { label: '審査待ちの出品', value: n.pending ?? 0, href: '/listings?status=pending' },
+    { label: '新しい購入希望', value: n.requests ?? 0, href: '/requests?status=requested' },
+    { label: '未返信のメッセージ', value: n.support ?? 0, href: '/messages' },
+    { label: '未対応の通報', value: n.reports ?? 0, href: '/reports' },
+    { label: '未対応のお問い合わせ', value: n.contacts ?? 0, href: '/contacts' },
+  ];
+  const totals = [
+    { label: '公開中の出品', value: n.published ?? 0, href: '/listings?status=published' },
+    { label: '出品者', value: n.sellers ?? 0, href: '/sellers', sub: `うち会員 ${n.member_sellers ?? 0}` },
+    { label: '会員', value: n.users ?? 0, href: '/users', sub: `利用停止 ${n.suspended ?? 0}` },
+  ];
+  const PERIOD: [string, string][] = [
+    ['users', '会員登録'],
+    ['requests', '購入希望'],
+    ['listings', '出品の登録'],
+    ['messages', 'メッセージ'],
+    ['favorites', 'お気に入り'],
   ];
   return adminPage(
     c,
     'ダッシュボード',
     <>
+      <h2 class="dash-title">対応が必要なもの</h2>
       <div class="stat-grid">
-        {stats.map((s) => (
-          <a class={`stat${s.alert && s.value > 0 ? ' stat--alert' : ''}`} href={`${ADMIN_BASE}${s.href}`}>
+        {todo.map((s) => (
+          <a class={`stat${s.value > 0 ? ' stat--alert' : ''}`} href={`${ADMIN_BASE}${s.href}`}>
             <span class="stat__value">{s.value}</span>
             <span class="stat__label">{s.label}</span>
           </a>
         ))}
       </div>
-      {(n?.demo ?? 0) > 0 && <p class="notice notice--info">サンプル（内容・画像が仮）の出品が {n?.demo} 件あります。実際の内容・写真に差し替えたら、出品の編集画面で「サンプル」の印を外してください。</p>}
+      <h2 class="dash-title">全体</h2>
+      <div class="stat-grid">
+        {totals.map((s) => (
+          <a class="stat" href={`${ADMIN_BASE}${s.href}`}>
+            <span class="stat__value">{s.value}</span>
+            <span class="stat__label">{s.label}</span>
+            {s.sub && <span class="stat__sub">{s.sub}</span>}
+          </a>
+        ))}
+      </div>
+      {(n.demo ?? 0) > 0 && <p class="notice notice--info">サンプル（内容・画像が仮）の出品が {n.demo} 件あります。実際の内容・写真に差し替えたら、出品の編集画面で「サンプル」の印を外してください。</p>}
+
+      <div class="dash-grid">
+        <section class="panel">
+          <h2 class="panel__title">最近の動き</h2>
+          <table class="table">
+            <thead>
+              <tr>
+                <th></th>
+                <th class="col-num">24 時間</th>
+                <th class="col-num">7 日</th>
+                <th class="col-num">30 日</th>
+              </tr>
+            </thead>
+            <tbody>
+              {PERIOD.map(([k, label]) => (
+                <tr>
+                  <th>{label}</th>
+                  <td class="col-num">{period[k]?.d1 ?? 0}</td>
+                  <td class="col-num">{period[k]?.d7 ?? 0}</td>
+                  <td class="col-num">{period[k]?.d30 ?? 0}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section class="panel">
+          <h2 class="panel__title">出品の状態</h2>
+          <table class="table">
+            <tbody>
+              {(Object.keys(STATUS_LABEL) as ListingStatus[]).map((k) => (
+                <tr>
+                  <th>
+                    <a href={`${ADMIN_BASE}/listings?status=${k}`}>{STATUS_LABEL[k]}</a>
+                  </th>
+                  <td class="col-num">{byStatus[k] ?? 0}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section class="panel">
+          <h2 class="panel__title">新しい購入希望</h2>
+          {requests.length ? (
+            <ul class="dash-list">
+              {requests.map((r) => (
+                <li>
+                  <a href={`${ADMIN_BASE}/requests/${r.id}`}>{r.title}</a>
+                  <Badge kind={r.status}>{REQUEST_STATUS[r.status] || r.status}</Badge>
+                  {!!r.is_managed && <Badge kind="managed">運営代行</Badge>}
+                  <small>
+                    {r.buyer_name} → {r.seller_name}・{dateJst(r.created_at)}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p class="empty">まだありません。</p>
+          )}
+        </section>
+
+        <section class="panel">
+          <h2 class="panel__title">審査待ちの出品（古い順）</h2>
+          {pending.length ? (
+            <ul class="dash-list">
+              {pending.map((l) => (
+                <li>
+                  <a href={`${ADMIN_BASE}/listings/${l.id}`}>{l.title}</a>
+                  <small>
+                    {l.seller_name}・{dateJst(l.updated_at)}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p class="empty">審査待ちはありません。</p>
+          )}
+        </section>
+
+        <section class="panel">
+          <h2 class="panel__title">新しい会員</h2>
+          {newUsers.length ? (
+            <ul class="dash-list">
+              {newUsers.map((u) => (
+                <li>
+                  <a href={`${ADMIN_BASE}/users/${u.id}`}>{u.display_name || u.email}</a>
+                  {!u.email_verified_at && <Badge kind="muted">メール未確認</Badge>}
+                  <small>
+                    {u.email}・{dateJst(u.created_at)}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p class="empty">まだいません。</p>
+          )}
+        </section>
+
+        <section class="panel">
+          <h2 class="panel__title">反応の多い出品</h2>
+          <table class="table">
+            <thead>
+              <tr>
+                <th>出品</th>
+                <th class="col-num">購入希望</th>
+                <th class="col-num">お気に入り</th>
+              </tr>
+            </thead>
+            <tbody>
+              {top.map((l) => (
+                <tr>
+                  <td>
+                    <a href={`${ADMIN_BASE}/listings/${l.id}`}>{l.title}</a>
+                    <br />
+                    <small>{l.seller_name}</small>
+                  </td>
+                  <td class="col-num">{l.requests}</td>
+                  <td class="col-num">{l.favorites}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      </div>
     </>
   );
 };

@@ -4,6 +4,7 @@ import type { AppEnv } from './env';
 import { ADMIN_BASE } from './lib/auth';
 import { admin } from './routes/admin';
 import { member } from './routes/member';
+import { seller } from './routes/seller';
 import { notFound, site } from './routes/site';
 
 // strict: false → 末尾スラッシュ有無を同一視
@@ -24,6 +25,7 @@ app.use('*', async (c, next) => {
 app.route(ADMIN_BASE, admin);
 app.route('/', site);
 app.route('/', member);
+app.route('/', seller);
 
 app.notFound((c) => (new URL(c.req.url).pathname.startsWith(ADMIN_BASE) ? c.text('Not Found', 404) : notFound(c)));
 

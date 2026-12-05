@@ -4,6 +4,7 @@ import type { AppEnv } from '../../env';
 import { cfg } from '../../env';
 import { ADMIN_BASE } from '../../lib/auth';
 import { imageUrl, THEMES, themeOf } from '../../lib/market';
+import { logAdmin, notify } from '../../lib/notify';
 import { nowIso } from '../../lib/util';
 import { Badge, Csrf, Pager, PostButton, Row, SearchForm, Tabs, Thumb, dateJst } from '../../views/admin';
 import type { Body, C } from './common';
@@ -11,7 +12,7 @@ import { PER_PAGE, adminPage, back, beforeOf, flag, int, likeEscape, str, upload
 
 export const sellers = new Hono<AppEnv>();
 
-type Seller = { id: number; user_id: number | null; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null; status: 'active' | 'suspended'; is_featured: number; featured_order: number; is_demo: number; is_managed: number; theme: string; created_at: string };
+type Seller = { id: number; user_id: number | null; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null; status: 'active' | 'suspended'; is_featured: number; featured_order: number; is_demo: number; is_managed: number; theme: string; suspended_reason: string; admin_note: string; created_at: string };
 
 sellers.get('/', async (c) => {
   const q = (c.req.query('q') || '').trim().slice(0, 80);
@@ -24,11 +25,11 @@ sellers.get('/', async (c) => {
   const kind = c.req.query('kind') === 'managed' ? 'managed' : c.req.query('kind') === 'member' ? 'member' : '';
   if (kind) where.push(kind === 'managed' ? 's.is_managed = 1' : 's.is_managed = 0');
   const { results } = await c.env.DB.prepare(
-    `SELECT s.*, u.email AS user_email, (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id) AS listing_count
+    `SELECT s.*, u.email AS user_email, (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id) AS listing_count, (SELECT COUNT(*) FROM purchase_requests r WHERE r.seller_id = s.id) AS request_count
        FROM sellers s LEFT JOIN users u ON u.id = s.user_id WHERE ${where.join(' AND ')} ORDER BY s.id DESC LIMIT ?`
   )
     .bind(...binds, PER_PAGE + 1)
-    .all<Seller & { user_email: string | null; listing_count: number }>();
+    .all<Seller & { user_email: string | null; listing_count: number; request_count: number }>();
   const rows = results.slice(0, PER_PAGE);
   const conf = cfg(c.env);
   const csrf = c.get('session').csrf_token;
@@ -54,6 +55,7 @@ sellers.get('/', async (c) => {
             <th>専門分野</th>
             <th>会員</th>
             <th class="col-num">出品数</th>
+            <th class="col-num">購入希望</th>
             <th>状態</th>
             <th>登録日</th>
           </tr>
@@ -80,9 +82,12 @@ sellers.get('/', async (c) => {
                 </div>
               </td>
               <td data-label="専門分野">{r.specialty}</td>
-              <td data-label="会員">{r.user_email || '—'}</td>
+              <td data-label="会員">{r.user_id ? <a href={`${ADMIN_BASE}/users/${r.user_id}`}>{r.user_email}</a> : '—'}</td>
               <td class="col-num" data-label="出品数">
                 {r.listing_count}
+              </td>
+              <td class="col-num" data-label="購入希望">
+                {r.request_count}
               </td>
               <td data-label="状態">
                 <Badge kind={r.status}>{r.status === 'active' ? '有効' : '利用停止'}</Badge>
@@ -99,10 +104,11 @@ sellers.get('/', async (c) => {
   );
 });
 
-type Values = Pick<Seller, 'name' | 'reading' | 'specialty' | 'bio' | 'avatar_key' | 'status' | 'is_featured' | 'featured_order' | 'is_managed' | 'theme'>;
-const BLANK: Values = { name: '', reading: '', specialty: '', bio: '', avatar_key: null, status: 'active', is_featured: 0, featured_order: 0, is_managed: 1, theme: 'fuji' };
+type Values = Pick<Seller, 'name' | 'reading' | 'specialty' | 'bio' | 'avatar_key' | 'status' | 'is_featured' | 'featured_order' | 'is_managed' | 'theme' | 'suspended_reason' | 'admin_note'>;
+type Stats = { id: number; user_id: number | null; user_email: string | null; listings: number; published: number; pending: number; requests: number; open_requests: number; favorites: number; created_at: string };
+const BLANK: Values = { name: '', reading: '', specialty: '', bio: '', avatar_key: null, status: 'active', is_featured: 0, featured_order: 0, is_managed: 1, theme: 'fuji', suspended_reason: '', admin_note: '' };
 
-const formPage = (c: C, title: string, action: string, v: Values, errors?: string[]) =>
+const formPage = (c: C, title: string, action: string, v: Values, errors?: string[], stats?: Stats) =>
   adminPage(
     c,
     title,
@@ -144,12 +150,38 @@ const formPage = (c: C, title: string, action: string, v: Values, errors?: strin
               </option>
             </select>
           </Row>
+          <Row label="利用停止の理由" hint="利用停止にするときは必ず書きます。会員の出品者には、この内容を通知とメールで伝えます。">
+            <textarea name="suspended_reason" rows={3} maxlength={300}>
+              {v.suspended_reason}
+            </textarea>
+          </Row>
           <div class="form__actions">
             <button type="submit" class="btn btn--primary btn--block">
               保存する
             </button>
           </div>
         </section>
+        {stats && (
+          <section class="panel">
+            <h2 class="panel__title">データ</h2>
+            <dl class="meta">
+              <dt>会員</dt>
+              <dd>{stats.user_id ? <a href={`${ADMIN_BASE}/users/${stats.user_id}`}>{stats.user_email}</a> : '運営が作成（会員なし）'}</dd>
+              <dt>出品</dt>
+              <dd>
+                <a href={`${ADMIN_BASE}/listings?seller=${stats.id}`}>{stats.listings} 件</a>（公開中 {stats.published}・審査待ち {stats.pending}）
+              </dd>
+              <dt>購入希望</dt>
+              <dd>
+                <a href={`${ADMIN_BASE}/requests?seller=${stats.id}`}>{stats.requests} 件</a>（対応中 {stats.open_requests}）
+              </dd>
+              <dt>お気に入り</dt>
+              <dd>{stats.favorites} 件</dd>
+              <dt>登録</dt>
+              <dd>{dateJst(stats.created_at)}</dd>
+            </dl>
+          </section>
+        )}
         <section class="panel">
           <h2 class="panel__title">運用</h2>
           <label class="check">
@@ -177,6 +209,13 @@ const formPage = (c: C, title: string, action: string, v: Values, errors?: strin
             <input type="number" name="featured_order" value={v.featured_order} min={0} max={9999} class="input--num" />
           </Row>
         </section>
+        <section class="panel">
+          <h2 class="panel__title">運営メモ</h2>
+          <textarea name="admin_note" rows={5} maxlength={2000}>
+            {v.admin_note}
+          </textarea>
+          <p class="hint">運営内の記録です。公開されません。</p>
+        </section>
       </aside>
     </form>,
     { errors, status: errors ? 400 : 200 }
@@ -195,8 +234,12 @@ async function readForm(c: C, b: Body, current: Seller | null): Promise<{ v: Val
     featured_order: Math.min(9999, Math.max(0, int(b, 'featured_order'))),
     is_managed: flag(b, 'is_managed'),
     theme: themeOf(str(b, 'theme', 20)),
+    suspended_reason: str(b, 'suspended_reason', 300),
+    admin_note: str(b, 'admin_note', 2000),
   };
+  if (v.status === 'active') v.suspended_reason = '';
   if (!v.name) errors.push('出品者名を入力してください');
+  if (v.status === 'suspended' && !v.suspended_reason) errors.push('利用停止にするときは理由を書いてください');
   if (!errors.length) {
     const key = await uploadIfAny(c, b, 'avatar', errors);
     if (key) v.avatar_key = key;
@@ -209,27 +252,51 @@ sellers.get('/new', (c) => formPage(c, '出品者を追加', '/sellers/new', BLA
 sellers.post('/new', async (c) => {
   const { v, errors } = await readForm(c, (await c.req.parseBody()) as Body, null);
   if (errors.length) return formPage(c, '出品者を追加', '/sellers/new', v, errors);
-  const res = await c.env.DB.prepare('INSERT INTO sellers (name, reading, specialty, bio, avatar_key, status, is_featured, featured_order, is_managed, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order, v.is_managed, v.theme)
+  const res = await c.env.DB.prepare('INSERT INTO sellers (name, reading, specialty, bio, avatar_key, status, is_featured, featured_order, is_managed, theme, suspended_reason, admin_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order, v.is_managed, v.theme, v.suspended_reason, v.admin_note)
     .run();
   return back(c, `/sellers/${res.meta.last_row_id}`, 'created');
 });
 
 const find = (db: D1Database, id: number) => db.prepare('SELECT * FROM sellers WHERE id = ?').bind(id).first<Seller>();
+const stats = async (db: D1Database, id: number): Promise<Stats | undefined> =>
+  (await db
+    .prepare(
+      `SELECT s.id, s.user_id, u.email AS user_email, s.created_at,
+              (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id) AS listings,
+              (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id AND l.status = 'published') AS published,
+              (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id AND l.status = 'pending') AS pending,
+              (SELECT COUNT(*) FROM purchase_requests r WHERE r.seller_id = s.id) AS requests,
+              (SELECT COUNT(*) FROM purchase_requests r WHERE r.seller_id = s.id AND r.status IN ('requested','accepted','in_progress','delivered')) AS open_requests,
+              (SELECT COUNT(*) FROM favorites f JOIN listings l ON l.id = f.listing_id WHERE l.seller_id = s.id) AS favorites
+         FROM sellers s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?`
+    )
+    .bind(id)
+    .first<Stats>()) ?? undefined;
 
 sellers.get('/:id{[0-9]+}', async (c) => {
   const row = await find(c.env.DB, Number(c.req.param('id')));
-  return row ? formPage(c, '出品者を編集', `/sellers/${row.id}`, row) : back(c, '/sellers', 'notfound');
+  return row ? formPage(c, '出品者を編集', `/sellers/${row.id}`, row, undefined, await stats(c.env.DB, row.id)) : back(c, '/sellers', 'notfound');
 });
 
 sellers.post('/:id{[0-9]+}', async (c) => {
   const row = await find(c.env.DB, Number(c.req.param('id')));
   if (!row) return back(c, '/sellers', 'notfound');
   const { v, errors } = await readForm(c, (await c.req.parseBody()) as Body, row);
-  if (errors.length) return formPage(c, '出品者を編集', `/sellers/${row.id}`, v, errors);
-  await c.env.DB.prepare('UPDATE sellers SET name = ?, reading = ?, specialty = ?, bio = ?, avatar_key = ?, status = ?, is_featured = ?, featured_order = ?, is_managed = ?, theme = ?, updated_at = ? WHERE id = ?')
-    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order, v.is_managed, v.theme, nowIso(), row.id)
+  if (errors.length) return formPage(c, '出品者を編集', `/sellers/${row.id}`, v, errors, await stats(c.env.DB, row.id));
+  await c.env.DB.prepare('UPDATE sellers SET name = ?, reading = ?, specialty = ?, bio = ?, avatar_key = ?, status = ?, is_featured = ?, featured_order = ?, is_managed = ?, theme = ?, suspended_reason = ?, admin_note = ?, updated_at = ? WHERE id = ?')
+    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order, v.is_managed, v.theme, v.suspended_reason, v.admin_note, nowIso(), row.id)
     .run();
+  // 状態が変わったときは記録し、会員の出品者には知らせる
+  if (v.status !== row.status) {
+    if (v.status === 'suspended') {
+      await logAdmin(c, '出品者を利用停止', 'seller', row.id, v.suspended_reason);
+      await notify(c, row.user_id, { kind: 'admin', title: '出品者としてのご利用を停止しました', body: `理由: ${v.suspended_reason}\n出品は公開されなくなります。ご不明な点は、運営へのメッセージでお問い合わせください。`, link: '/messages/support' }, { force: true });
+    } else {
+      await logAdmin(c, '出品者の利用停止を解除', 'seller', row.id);
+      await notify(c, row.user_id, { kind: 'admin', title: '出品者としてのご利用を再開しました', body: '公開中だった出品は、ふたたび表示されます。', link: '/seller' }, { force: true });
+    }
+  }
   return back(c, `/sellers/${row.id}`, 'saved');
 });
 

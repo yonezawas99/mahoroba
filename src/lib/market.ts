@@ -200,14 +200,18 @@ export async function loadListing(db: D1Database, id: number) {
 export type ListingData = NonNullable<Awaited<ReturnType<typeof loadListing>>>;
 
 export const loadSeller = (db: D1Database, id: number) =>
-  db.prepare("SELECT id, name, reading, specialty, bio, avatar_key, theme, created_at FROM sellers WHERE id = ? AND status = 'active'").bind(id).first<SellerProfile>();
+  // 公開中の出品が 1 件も無い出品者（登録しただけ・審査前）はページを出さない
+  db
+    .prepare("SELECT id, name, reading, specialty, bio, avatar_key, theme, created_at FROM sellers s WHERE id = ? AND status = 'active' AND EXISTS (SELECT 1 FROM listings l WHERE l.seller_id = s.id AND l.status = 'published')")
+    .bind(id)
+    .first<SellerProfile>();
 
 export async function listSellers(db: D1Database): Promise<(SellerProfile & { listing_count: number })[]> {
   const { results } = await db
     .prepare(
       `SELECT s.id, s.name, s.reading, s.specialty, s.bio, s.avatar_key, s.theme, s.created_at,
               (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id AND l.status = 'published') AS listing_count
-         FROM sellers s WHERE s.status = 'active' ORDER BY s.is_featured DESC, s.featured_order, s.id LIMIT 60`
+         FROM sellers s WHERE s.status = 'active' AND EXISTS (SELECT 1 FROM listings l WHERE l.seller_id = s.id AND l.status = 'published') ORDER BY s.is_featured DESC, s.featured_order, s.id LIMIT 60`
     )
     .all<SellerProfile & { listing_count: number }>();
   return results;

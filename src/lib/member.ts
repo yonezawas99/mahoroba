@@ -9,7 +9,19 @@ const COOKIE = 'mahoroba_session';
 // 30 日。延長しない（アクセスのたびに D1 へ書き込まない）
 const TTL_SEC = 30 * 24 * 60 * 60;
 
-export type Member = { id: number; email: string; display_name: string; email_verified_at: string | null; session_id: string };
+export type Member = {
+  id: number;
+  email: string;
+  display_name: string;
+  email_verified_at: string | null;
+  mail_notify: number;
+  session_id: string;
+  /** 出品者登録をしていればその id */
+  seller_id: number | null;
+  seller_status: 'active' | 'suspended' | null;
+  /** 未読の通知の数 */
+  unread: number;
+};
 
 export async function createMemberSession(c: Context<AppEnv>, userId: number): Promise<void> {
   const token = randomHex(32);
@@ -25,8 +37,10 @@ export async function loadMember(c: Context<AppEnv>): Promise<Member | null> {
   const token = getCookie(c, COOKIE);
   if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
   return c.env.DB.prepare(
-    `SELECT u.id, u.email, u.display_name, u.email_verified_at, s.id AS session_id
-       FROM user_sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.email, u.display_name, u.email_verified_at, u.mail_notify, s.id AS session_id,
+            sl.id AS seller_id, sl.status AS seller_status,
+            (SELECT COUNT(*) FROM notifications n WHERE n.user_id = u.id AND n.read_at IS NULL) AS unread
+       FROM user_sessions s JOIN users u ON u.id = s.user_id LEFT JOIN sellers sl ON sl.user_id = u.id
       WHERE s.id = ? AND s.expires_at > ? AND u.status = 'active'`
   )
     .bind(await sha256Hex(token), nowIso())

@@ -9,17 +9,19 @@ import { isLocked, recordAttempt, sameOrigin } from '../lib/auth';
 import type { CardListing } from '../lib/market';
 import { REPORT_REASONS, yen } from '../lib/market';
 import type { Member } from '../lib/member';
+import { cleanBody, overDailyLimit, requestThread } from '../lib/messages';
+import { notify } from '../lib/notify';
 import { adminEmails, checkToken, createMemberSession, destroyMemberSession, issueToken, loadMember, memberPasswordErrors } from '../lib/member';
 import { hashPassword, verifyPassword } from '../lib/password';
 import { sendMail } from '../lib/ses';
 import { verifyTurnstile } from '../lib/turnstile';
 import { clientIp, isValidEmail, nowIso } from '../lib/util';
-import type { RequestRow } from '../views/site/member';
+import type { AccountCounts, RequestRow } from '../views/site/member';
 import {
   AccountPage,
-  ComingSoonPage,
   ContactPage,
   FavoritesPage,
+  LeavePage,
   LoginPage,
   MessagePage,
   ProfilePage,
@@ -29,34 +31,35 @@ import {
   RequestsPage,
   ResetPage,
   ResetRequestPage,
-  SellerStartPage,
   SettingsPage,
+  requestOpen,
   SignupPage,
 } from '../views/site/member';
 import { html, notFound } from './site';
 
 export const member = new Hono<AppEnv>();
-type C = Context<AppEnv>;
-type Body = Record<string, string | File>;
+export type C = Context<AppEnv>;
+export type Body = Record<string, string | File>;
 
-const page = async (c: C, node: unknown, status: 200 | 400 | 403 | 404 = 200) => {
+export const page = async (c: C, node: unknown, status: 200 | 400 | 403 | 404 = 200) => {
   c.header('Cache-Control', 'no-store');
   return c.html(await html(node), status);
 };
-const str = (b: Body, k: string, max = 2000): string => (typeof b[k] === 'string' ? (b[k] as string).trim().slice(0, max) : '');
+export const str = (b: Body, k: string, max = 2000): string => (typeof b[k] === 'string' ? (b[k] as string).trim().slice(0, max) : '');
 /** ログイン後の戻り先。サイト内のパスだけを許す */
 const safeNext = (s: string | undefined): string => (s && /^\/[A-Za-z0-9\-_/?=&%.~]*$/.test(s) && !s.startsWith('//') ? s.slice(0, 200) : '/account');
 const turnstileOk = (c: C, b: Body) => verifyTurnstile(c.env.TURNSTILE_SECRET_KEY, str(b, 'cf-turnstile-response', 2048), clientIp(c.req.raw));
 const DUMMY_HASH = 'pbkdf2-sha256$100000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
 // 更新系はすべて自サイトからの送信に限る
-member.use('*', async (c, next) => {
+export const originGuard = async (c: C, next: () => Promise<void>) => {
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !sameOrigin(c)) return c.text('不正なリクエストです。画面を再読み込みしてやり直してください。', 403);
   await next();
-});
+};
+member.use('*', originGuard);
 
 /** 要ログインのページ。未ログインならログイン画面へ（戻り先つき） */
-async function need(c: C): Promise<Member | Response> {
+export async function need(c: C): Promise<Member | Response> {
   const me = await loadMember(c);
   if (me) return me;
   const url = new URL(c.req.url);
@@ -90,10 +93,13 @@ member.post('/login', async (c) => {
   const ip = clientIp(c.req.raw);
   const key = `m:${email}`.slice(0, 64);
   if (await isLocked(c.env.DB, ip, key)) return fail('ログインの失敗が続いたため、しばらく時間をおいてからお試しください。');
-  const row = email && password.length <= 128 ? await c.env.DB.prepare("SELECT id, password_hash FROM users WHERE email = ? AND status = 'active'").bind(email).first<{ id: number; password_hash: string }>() : null;
-  const ok = await verifyPassword(password, row?.password_hash ?? DUMMY_HASH);
+  const row = email && password.length <= 128 ? await c.env.DB.prepare('SELECT id, password_hash, status FROM users WHERE email = ? AND deleted_at IS NULL').bind(email).first<{ id: number; password_hash: string; status: string }>() : null;
+  const ok = await verifyPassword(password, row?.password_hash || DUMMY_HASH);
   await recordAttempt(c.env.DB, ip, key, !!row && ok);
   if (!row || !ok) return fail('メールアドレスまたはパスワードが違います。');
+  // 利用停止は、本人（パスワードが合っている人）にだけ伝える
+  if (row.status !== 'active') return fail('このアカウントは利用を停止しています。お心当たりがない場合は、お問い合わせフォームからご連絡ください。');
+  await c.env.DB.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(nowIso(), row.id).run();
   await createMemberSession(c, row.id);
   return c.redirect(next);
 });
@@ -137,7 +143,11 @@ member.get('/verify', async (c) => {
 member.post('/verify/resend', async (c) => {
   const me = await need(c);
   if (me instanceof Response) return me;
-  if (!me.email_verified_at) await sendVerifyMail(c, me.id, me.email);
+  if (!me.email_verified_at) {
+    // 連続で送らせない（直前 2 分以内に送っていれば、送ったことにして戻す）
+    const recent = await c.env.DB.prepare("SELECT 1 AS x FROM user_tokens WHERE user_id = ? AND purpose = 'verify' AND created_at > ?").bind(me.id, new Date(Date.now() - 120000).toISOString()).first();
+    if (!recent) await sendVerifyMail(c, me.id, me.email);
+  }
   return c.redirect('/account?m=sent');
 });
 
@@ -186,13 +196,21 @@ member.post('/password/new', async (c) => {
 });
 
 // ---------- マイページ ----------
-const NOTICE: Record<string, string> = { welcome: '会員登録が完了しました。確認メールをお送りしましたので、メール内のリンクを開いてください。', sent: '確認メールを送信しました。', saved: '保存しました。', pw: 'パスワードを変更しました。', requested: '購入希望を送りました。', cancelled: '購入希望を取り消しました。' };
+export const NOTICE: Record<string, string> = { sentmsg: 'メッセージを送りました。', notify: '通知の設定を保存しました。', welcome: '会員登録が完了しました。確認メールをお送りしましたので、メール内のリンクを開いてください。', sent: '確認メールを送信しました。', saved: '保存しました。', pw: 'パスワードを変更しました。', requested: '購入希望を送りました。', cancelled: '購入希望を取り消しました。' };
 
 member.get('/account', async (c) => {
   const me = await need(c);
   if (me instanceof Response) return me;
-  const counts = await c.env.DB.prepare('SELECT (SELECT COUNT(*) FROM purchase_requests WHERE buyer_id = ?) AS requests, (SELECT COUNT(*) FROM favorites WHERE user_id = ?) AS favorites').bind(me.id, me.id).first<{ requests: number; favorites: number }>();
-  return page(c, <AccountPage conf={cfg(c.env)} me={me} notice={NOTICE[c.req.query('m') || '']} counts={counts ?? { requests: 0, favorites: 0 }} />);
+  const sid = me.seller_id ?? 0;
+  const counts = await c.env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM purchase_requests WHERE buyer_id = ?) AS requests,
+            (SELECT COUNT(*) FROM favorites WHERE user_id = ?) AS favorites,
+            (SELECT COUNT(*) FROM purchase_requests WHERE seller_id = ? AND status = 'requested') AS seller_requests,
+            (SELECT COUNT(*) FROM listings WHERE seller_id = ?) AS listings`
+  )
+    .bind(me.id, me.id, sid, sid)
+    .first<AccountCounts>();
+  return page(c, <AccountPage conf={cfg(c.env)} me={me} notice={NOTICE[c.req.query('m') || '']} counts={counts ?? { requests: 0, favorites: 0, seller_requests: 0, listings: 0 }} />);
 });
 
 member.get('/account/profile', async (c) => {
@@ -211,7 +229,7 @@ member.post('/account/profile', async (c) => {
 
 member.get('/account/settings', async (c) => {
   const me = await need(c);
-  return me instanceof Response ? me : page(c, <SettingsPage conf={cfg(c.env)} notice={NOTICE[c.req.query('m') || '']} />);
+  return me instanceof Response ? me : page(c, <SettingsPage conf={cfg(c.env)} me={me} notice={NOTICE[c.req.query('m') || '']} />);
 });
 
 member.post('/account/settings', async (c) => {
@@ -222,12 +240,51 @@ member.post('/account/settings', async (c) => {
   const password = typeof b.password === 'string' ? b.password : '';
   const row = await c.env.DB.prepare('SELECT password_hash FROM users WHERE id = ?').bind(me.id).first<{ password_hash: string }>();
   const errors = (await verifyPassword(current, row?.password_hash ?? DUMMY_HASH)) ? memberPasswordErrors(password, me.email) : ['現在のパスワードが違います'];
-  if (errors.length) return page(c, <SettingsPage conf={cfg(c.env)} errors={errors} />, 400);
+  if (errors.length) return page(c, <SettingsPage conf={cfg(c.env)} me={me} errors={errors} />, 400);
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').bind(await hashPassword(password), nowIso(), me.id),
     c.env.DB.prepare('DELETE FROM user_sessions WHERE user_id = ? AND id <> ?').bind(me.id, me.session_id),
   ]);
   return c.redirect('/account/settings?m=pw');
+});
+
+member.post('/account/notify', async (c) => {
+  const me = await need(c);
+  if (me instanceof Response) return me;
+  const on = str((await c.req.parseBody()) as Body, 'mail_notify', 5) ? 1 : 0;
+  await c.env.DB.prepare('UPDATE users SET mail_notify = ?, updated_at = ? WHERE id = ?').bind(on, nowIso(), me.id).run();
+  return c.redirect('/account/settings?m=notify');
+});
+
+// ---------- 退会 ----------
+member.get('/account/leave', async (c) => {
+  const me = await need(c);
+  return me instanceof Response ? me : page(c, <LeavePage conf={cfg(c.env)} me={me} />);
+});
+
+member.post('/account/leave', async (c) => {
+  const me = await need(c);
+  if (me instanceof Response) return me;
+  const b = (await c.req.parseBody()) as Body;
+  const row = await c.env.DB.prepare('SELECT password_hash FROM users WHERE id = ?').bind(me.id).first<{ password_hash: string }>();
+  const errors: string[] = [];
+  if (!(await verifyPassword(typeof b.current === 'string' ? b.current : '', row?.password_hash || DUMMY_HASH))) errors.push('パスワードが違います');
+  if (!str(b, 'confirm', 5)) errors.push('確認のチェックを入れてください');
+  if (errors.length) return page(c, <LeavePage conf={cfg(c.env)} me={me} errors={errors} />, 400);
+  const now = nowIso();
+  const db = c.env.DB;
+  // 行は消さない（購入希望・メッセージの記録を保つ）。個人情報を消し、ログインできないようにする
+  await db.batch([
+    db.prepare("UPDATE users SET email = ?, display_name = '退会した会員', password_hash = '', status = 'suspended', suspended_reason = '退会', suspended_at = ?, deleted_at = ?, updated_at = ? WHERE id = ?").bind(`deleted-${me.id}@invalid`, now, now, now, me.id),
+    db.prepare("UPDATE sellers SET status = 'suspended', suspended_reason = '退会', updated_at = ? WHERE user_id = ?").bind(now, me.id),
+    db.prepare("UPDATE purchase_requests SET status = 'cancelled', updated_at = ? WHERE buyer_id = ? AND status = 'requested'").bind(now, me.id),
+    db.prepare('DELETE FROM user_sessions WHERE user_id = ?').bind(me.id),
+    db.prepare('DELETE FROM user_tokens WHERE user_id = ?').bind(me.id),
+    db.prepare('DELETE FROM favorites WHERE user_id = ?').bind(me.id),
+    db.prepare('DELETE FROM notifications WHERE user_id = ?').bind(me.id),
+  ]);
+  await destroyMemberSession(c);
+  return page(c, <MessagePage conf={cfg(c.env)} path="/account/leave" title="退会しました" text="ご利用ありがとうございました。" link={{ href: '/', label: 'トップへ戻る' }} />);
 });
 
 // ---------- お気に入り ----------
@@ -239,7 +296,7 @@ member.get('/favorites', async (c) => {
   const me = await need(c);
   if (me instanceof Response) return me;
   const { results } = await c.env.DB.prepare(`${CARD} WHERE f.user_id = ? AND l.status = 'published' AND s.status = 'active' ORDER BY f.created_at DESC LIMIT 100`).bind(me.id).all<CardListing>();
-  return page(c, <FavoritesPage conf={cfg(c.env)} items={results} />);
+  return page(c, <FavoritesPage conf={cfg(c.env)} me={me} items={results} />);
 });
 
 member.post('/favorites/toggle', async (c) => {
@@ -262,10 +319,10 @@ member.post('/favorites/toggle', async (c) => {
 // ---------- 購入希望（決済なし。購入の意思を伝える仮の申し込み） ----------
 const REQ = `SELECT r.id, r.status, r.message, r.created_at, l.id AS listing_id, l.title, l.price, l.image_key, s.name AS seller_name
    FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN sellers s ON s.id = r.seller_id`;
-type Item = { id: number; title: string; price: number; image_key: string | null; seller_id: number; seller_name: string; is_managed: number };
+type Item = { id: number; title: string; price: number; image_key: string | null; seller_id: number; seller_name: string; is_managed: number; seller_user_id: number | null };
 const findItem = (db: D1Database, id: number) =>
   db
-    .prepare("SELECT l.id, l.title, l.price, l.image_key, s.id AS seller_id, s.name AS seller_name, s.is_managed FROM listings l JOIN sellers s ON s.id = l.seller_id WHERE l.id = ? AND l.status = 'published' AND s.status = 'active'")
+    .prepare("SELECT l.id, l.title, l.price, l.image_key, s.id AS seller_id, s.name AS seller_name, s.is_managed, s.user_id AS seller_user_id FROM listings l JOIN sellers s ON s.id = l.seller_id WHERE l.id = ? AND l.status = 'published' AND s.status = 'active'")
     .bind(id)
     .first<Item>();
 
@@ -277,7 +334,7 @@ member.get('/requests', async (c) => {
     .bind(me.id, Number.isInteger(before) && before > 0 ? before : Number.MAX_SAFE_INTEGER)
     .all<RequestRow>();
   const rows = results.slice(0, 20);
-  return page(c, <RequestsPage conf={cfg(c.env)} rows={rows} next={results.length > 20 ? rows[rows.length - 1].id : null} />);
+  return page(c, <RequestsPage conf={cfg(c.env)} me={me} rows={rows} next={results.length > 20 ? rows[rows.length - 1].id : null} />);
 });
 
 member.get('/requests/new', async (c) => {
@@ -296,6 +353,7 @@ member.post('/requests/new', async (c) => {
   const item = await findItem(c.env.DB, Number(str(b, 'listing_id', 12)));
   if (!item) return notFound(c);
   if (!me.email_verified_at) return c.redirect(`/requests/new?item=${item.id}`);
+  if (item.seller_user_id === me.id) return page(c, <RequestNewPage conf={cfg(c.env)} item={item} errors={['ご自身の出品には購入希望を送れません。']} />, 400);
   const message = str(b, 'message', 1000);
   const stat = await c.env.DB.prepare("SELECT (SELECT id FROM purchase_requests WHERE buyer_id = ? AND listing_id = ? AND status = 'requested' LIMIT 1) AS dup, (SELECT COUNT(*) FROM purchase_requests WHERE buyer_id = ? AND created_at > ?) AS today")
     .bind(me.id, item.id, me.id, new Date(Date.now() - 86400000).toISOString())
@@ -305,6 +363,8 @@ member.post('/requests/new', async (c) => {
   const res = await c.env.DB.prepare('INSERT INTO purchase_requests (listing_id, buyer_id, seller_id, message) VALUES (?, ?, ?, ?)').bind(item.id, me.id, item.seller_id, message).run();
   const id = Number(res.meta.last_row_id);
   const conf = cfg(c.env);
+  // 会員の出品者には通知する。運営代行の出品者の分は、下の管理者あてメールで運営が受け取る
+  await notify(c, item.seller_user_id, { kind: 'request', title: `「${item.title}」に購入希望が届きました`, body: `${me.display_name} さんから購入希望が届きました。内容を確認して、承諾または辞退をお選びください。`, link: `/seller/requests/${id}` });
   const summary = `商品・サービス: ${item.title}\n出品者: ${item.seller_name}\n価格: ${yen(item.price)}\n伝えた内容:\n${message || '（なし）'}`;
   c.executionCtx.waitUntil(
     Promise.all([
@@ -323,24 +383,45 @@ member.get('/requests/:id{[0-9]{1,10}}', async (c) => {
   const me = await need(c);
   if (me instanceof Response) return me;
   const r = await c.env.DB.prepare(`${REQ} WHERE r.id = ? AND r.buyer_id = ?`).bind(Number(c.req.param('id')), me.id).first<RequestRow>();
-  return r ? page(c, <RequestDetailPage conf={cfg(c.env)} r={r} notice={NOTICE[c.req.query('m') || '']} />) : notFound(c);
+  return r ? page(c, <RequestDetailPage conf={cfg(c.env)} me={me} r={r} msgs={await requestThread(c.env.DB, r.id)} notice={NOTICE[c.req.query('m') || '']} />) : notFound(c);
+});
+
+// 購入希望者 → 出品者へのメッセージ
+member.post('/requests/:id{[0-9]{1,10}}/messages', async (c) => {
+  const me = await need(c);
+  if (me instanceof Response) return me;
+  const db = c.env.DB;
+  const r = await db.prepare(`${REQ.replace('s.name AS seller_name', 's.name AS seller_name, s.user_id AS seller_user_id, s.is_managed')} WHERE r.id = ? AND r.buyer_id = ?`).bind(Number(c.req.param('id')), me.id).first<RequestRow & { seller_user_id: number | null; is_managed: number }>();
+  if (!r) return notFound(c);
+  const body = cleanBody(((await c.req.parseBody()) as Body).body);
+  const errors: string[] = [];
+  if (!requestOpen(r.status)) errors.push('この購入希望は終了しているため、メッセージは送れません。');
+  else if (!body) errors.push('メッセージを入力してください');
+  else if (await overDailyLimit(db, me.id)) errors.push('1 日に送れるメッセージの上限に達しました。時間をおいてからお試しください。');
+  if (errors.length || !body) return page(c, <RequestDetailPage conf={cfg(c.env)} me={me} r={r} msgs={await requestThread(db, r.id)} errors={errors} />, 400);
+  await db.prepare("INSERT INTO messages (request_id, sender, author_user_id, body) VALUES (?, 'buyer', ?, ?)").bind(r.id, me.id, body).run();
+  await notify(c, r.seller_user_id, { kind: 'message', title: `${me.display_name} さんからメッセージが届きました`, body: `「${r.title}」の購入希望について`, link: `/seller/requests/${r.id}#thread` });
+  if (!r.seller_user_id || r.is_managed) {
+    const conf = cfg(c.env);
+    c.executionCtx.waitUntil(adminEmails(db).then((to) => (to.length ? sendMail(c.env, { to, subject: `【${conf.siteName} 管理】購入希望 #${r.id} にメッセージが届きました`, text: `${me.display_name} さんから「${r.title}」（${r.seller_name}）についてメッセージが届きました。\n\n${body}\n\n${conf.siteUrl}/mahoroba_admin/requests/${r.id}` }) : null)));
+  }
+  return c.redirect(`/requests/${r.id}?m=sentmsg#thread`);
 });
 
 member.post('/requests/:id{[0-9]{1,10}}/cancel', async (c) => {
   const me = await need(c);
   if (me instanceof Response) return me;
   const id = Number(c.req.param('id'));
-  await c.env.DB.prepare("UPDATE purchase_requests SET status = 'cancelled', updated_at = ? WHERE id = ? AND buyer_id = ? AND status = 'requested'").bind(nowIso(), id, me.id).run();
+  const res = await c.env.DB.prepare("UPDATE purchase_requests SET status = 'cancelled', updated_at = ? WHERE id = ? AND buyer_id = ? AND status = 'requested'").bind(nowIso(), id, me.id).run();
+  if (res.meta.changes) {
+    const row = await c.env.DB.prepare('SELECT l.title, s.user_id FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN sellers s ON s.id = r.seller_id WHERE r.id = ?').bind(id).first<{ title: string; user_id: number | null }>();
+    await notify(c, row?.user_id, { kind: 'request', title: `「${row?.title}」の購入希望が取り消されました`, link: `/seller/requests/${id}` });
+  }
   return c.redirect(`/requests/${id}?m=cancelled`);
 });
 
-// ---------- 準備中の機能 ----------
-member.get('/messages', (c) => page(c, <ComingSoonPage conf={cfg(c.env)} path="/messages" title="メッセージ" text="メッセージ機能は準備中です。購入希望へのご連絡は、登録のメールアドレスにお送りします。" />));
-member.get('/notifications', (c) => page(c, <ComingSoonPage conf={cfg(c.env)} path="/notifications" title="通知" text="通知機能は準備中です。大切なお知らせは、登録のメールアドレスにお送りします。" />));
-member.get('/seller/start', (c) => page(c, <SellerStartPage conf={cfg(c.env)} />));
-
 // ---------- お問い合わせ ----------
-const SUBJECT_PRESET: Record<string, string> = { seller: '出品者の事前登録について' };
+const SUBJECT_PRESET: Record<string, string> = { seller: '出品について' };
 
 member.get('/contact', async (c) => {
   const me = await loadMember(c);
