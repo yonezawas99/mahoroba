@@ -1,0 +1,51 @@
+{
+  // まほろば（mahoroba.page）— 単一 Worker / D1×1 / R2×1。環境は production のみ。
+  // コスト最優先: 静的ファイルは Workers Assets（配信課金なし）、画像は R2 カスタムドメイン直配信（Worker を通さない）。
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mahoroba",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-01",
+
+  // public/ にマッチする URL は Worker を起動せずに配信される。マッチしない URL だけ Worker が動く
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": false,
+    "not_found_handling": "none"
+  },
+
+  // D1。database_id は `npm run db:create` の出力（またはダッシュボードの値）で置き換える
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mahoroba",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // R2: 画像。アップロードは管理画面（Worker）経由、配信はカスタムドメイン img.mahoroba.page から直接
+  "r2_buckets": [
+    {
+      "binding": "IMAGES",
+      "bucket_name": "mahoroba-images"
+    }
+  ],
+
+  // デプロイ時にダッシュボードで設定した変数を消さない。外さないこと
+  "keep_vars": true,
+
+  // vars は書かない（書くとデプロイのたびにダッシュボードの値を上書きする）。
+  // 平文・シークレットともダッシュボードの Variables and Secrets で設定する。一覧は .env.example。
+  // 未設定の平文変数は src/env.ts の既定値で動く。
+
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1
+  }
+
+  // カスタムドメイン: ゾーン mahoroba.page をこのアカウントに追加した後、以下を有効化して push する
+  // （ダッシュボードの Worker > Settings > Domains & Routes から追加してもよい。その場合ここは触らない）
+  // ,"workers_dev": false
+  // ,"routes": [{ "pattern": "mahoroba.page", "custom_domain": true }]
+}

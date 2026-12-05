@@ -1,0 +1,96 @@
+# CLAUDE.md — まほろば（mahoroba.page）
+
+Claude Code がプロジェクト全体を通じて参照するインデックス。作業前に必ず読むこと。
+
+---
+
+## 最重要制約
+
+- **git コマンドはユーザーが実行する**。Claude は `git add` / `commit` / `push` を行わない（方針が変わったらここを書き換える）
+- **D1 へのクエリは必ずプレースホルダ（`?`）+ `bind()` を使う**。文字列連結で SQL を組み立てない。動的な ORDER BY / LIMIT はホワイトリスト定数のみ
+- **`wrangler.jsonc` から `keep_vars: true` を外さない。`vars` を書かない**（ダッシュボードで登録した変数がデプロイで消える・上書きされる）。既定値は `src/env.ts` の `cfg()` に置く
+- **シークレットの実値をリポジトリに書かない**。`.env*` は gitignore 済み。登録先は Cloudflare ダッシュボード（シークレットは `npm run secrets` でも可）
+- **管理画面パスは `/mahoroba_admin` 固定**。管理ログインは Turnstile 必須。未設定時はログイン不可のままにする（迂回経路を作らない）
+- **パスワードポリシーを緩めない**（12 文字以上・英大小・数字・記号ほか。`src/lib/password.ts`）
+- **コスト最優先**。Workers + Workers Assets + D1 + R2 のみ。KV / Durable Objects / Queues / Workers AI は追加前に要相談。画像は R2 カスタムドメイン（`img.mahoroba.page`）から直配信し Worker を通さない
+- **`public/` に非公開情報を置かない**（docs・SQL・.env）。`public/` は全て公開される
+- **ローカル実行は前提にしない**。確認は `npm run typecheck` と `npm run dry-run`、動作は本番（Workers Builds のデプロイ）で見る
+- **回答は簡潔に**。「作業の概要 / ユーザーが実施すること / 次のタスク」を短く書く。長い注意書きは書かない
+
+---
+
+## ドキュメント一覧
+
+| ドキュメント | 内容 |
+|---|---|
+| [プロダクト要求定義書](docs/プロダクト要求定義書.md) | サービス概要（未記入）・スコープ・非機能要件・未確定事項 |
+| [機能設計書](docs/機能設計書.md) | 管理画面・認証・画像・メールの設計 |
+| [技術仕様書](docs/技術仕様書.md) | 構成・D1 スキーマ・環境変数・R2 キー規約・セキュリティ仕様・コスト方針 |
+| [インフラ構築手順](docs/インフラ構築手順.md) | Cloudflare（Worker / D1 / R2 / Turnstile / ドメイン）・SES・管理ユーザー投入の手順 |
+| [リポジトリ構造定義](docs/リポジトリ構造定義.md) | ディレクトリ構成・`.steering/` の使い方 |
+| [開発ガイドライン](docs/開発ガイドライン.md) | コーディングルール・セキュリティルール・禁止事項 |
+| [用語定義](docs/用語定義.md) | プロジェクト内で使う用語の定義 |
+
+---
+
+## 作業状況の確認
+
+`STEERING_DASHBOARD.md` で全 `.steering/` 作業の進捗を一覧している。
+新規作業を始める前・再開する際は必ず確認すること。
+
+---
+
+## 作業単位ドキュメント
+
+`.steering/[YYYYMMDD]-[開発タイトル]/` に各作業の要件・設計・タスクリストを配置する。
+
+```
+.steering/
+└── 20261205-初期構築/
+    ├── requirements.md
+    ├── design.md
+    └── tasklist.md
+```
+
+作業完了後は `STEERING_DASHBOARD.md` の状態を更新する。
+
+---
+
+## クイックリファレンス
+
+### 環境（production のみ）
+
+| 項目 | 値 |
+|---|---|
+| Worker | `mahoroba` |
+| サイト | https://mahoroba.page |
+| 管理画面 | https://mahoroba.page/mahoroba_admin |
+| D1 | `mahoroba`（バインディング `DB`） |
+| R2 | `mahoroba-images`（バインディング `IMAGES`）→ https://img.mahoroba.page |
+| デプロイ | git push → Workers Builds（`npm run deploy` = マイグレーション適用 + deploy） |
+
+### 技術スタック
+
+Cloudflare Workers + Hono（TypeScript, hono/jsx SSR）/ Workers Assets（`public/`）/ D1 / R2 / Turnstile / AWS SES（aws4fetch）
+
+### 主要パス
+
+| 内容 | パス |
+|---|---|
+| Worker エントリ | `src/index.ts` |
+| 型・設定の既定値 | `src/env.ts` |
+| 管理ルート / ビュー | `src/routes/admin.tsx` / `src/views/admin.tsx` |
+| 認証・セッション・パスワード | `src/lib/auth.ts` / `session.ts` / `password.ts` |
+| Turnstile / SES / 画像 | `src/lib/turnstile.ts` / `ses.ts` / `images.ts` |
+| D1 マイグレーション | `migrations/*.sql` |
+| 静的配信 | `public/` |
+
+### よく使うコマンド
+
+```bash
+npm install
+npm run typecheck                        # tsc --noEmit
+npm run dry-run                          # wrangler deploy --dry-run（バンドル確認）
+npm run hash-password -- '<password>' [username] [email]   # 管理ユーザー投入用の INSERT 文を出力
+npm run secrets                          # .env のシークレットを Worker に登録（他の変数は消えない）
+```

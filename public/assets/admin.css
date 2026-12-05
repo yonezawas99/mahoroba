@@ -1,0 +1,33 @@
+/* 管理画面（/mahoroba_admin）用スタイル */
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:15px;line-height:1.7;color:#1f2933;background:#f5f6f8}
+a{color:#2456a6}
+h1{font-size:20px;margin:0 0 16px}
+h2{font-size:16px;margin:24px 0 8px}
+main{max-width:960px;margin:24px auto;padding:0 16px}
+.bar{display:flex;align-items:center;gap:20px;padding:10px 16px;background:#1f2933;color:#fff;flex-wrap:wrap}
+.bar nav{display:flex;gap:16px;flex:1}
+.bar a,.bar .link{color:#fff}
+.bar form{display:flex;align-items:center;gap:12px;margin:0}
+input[type=text],input[type=password],input[type=email]{width:100%;padding:8px 10px;border:1px solid #c5cbd3;border-radius:6px;font:inherit;background:#fff}
+label{display:block;margin-bottom:12px;font-weight:600}
+label input{margin-top:4px;font-weight:400}
+button{padding:8px 18px;border:0;border-radius:6px;background:#2456a6;color:#fff;font:inherit;cursor:pointer}
+button.link{padding:0;background:none;text-decoration:underline}
+button.danger{color:#b42318}
+.stack{max-width:420px}
+.inline{display:flex;gap:8px;align-items:center;max-width:560px}
+.hint{color:#5b6672;font-size:13px}
+.msg{padding:10px 14px;border-radius:6px;margin:0 0 16px;list-style:none}
+.msg.success{background:#e6f4ea;color:#17602c}
+.msg.error{background:#fdecea;color:#b42318}
+table{border-collapse:collapse;background:#fff;width:100%}
+th,td{padding:8px 12px;border:1px solid #dde1e6;text-align:left;font-weight:400;word-break:break-all}
+td.ok{color:#17602c}
+td.ng{color:#b42318}
+.login{max-width:360px;margin:10vh auto;padding:28px;background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.login button{width:100%;margin-top:12px}
+.images{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.images li{background:#fff;padding:8px;border-radius:8px;display:flex;flex-direction:column;gap:6px}
+.images img{width:100%;height:140px;object-fit:contain;background:#eef0f3}
+.images small{color:#5b6672;word-break:break-all}

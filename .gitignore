@@ -1,0 +1,32 @@
+# Node
+node_modules/
+/dist/
+.wrangler/
+*.tsbuildinfo
+
+# 環境変数（実値は Cloudflare ダッシュボード / wrangler secret に登録する。リポジトリには含めない）
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.secrets*.json
+
+# ログ・一時ファイル
+*.log
+logs/
+tmp/
+*.tmp
+*.bak
+~$*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Claude Code ローカル設定
+.claude/settings.local.json

@@ -1,0 +1,59 @@
+// Worker のバインディング・環境変数・コンテキスト変数の型定義と、既定値付きの設定読み出し
+
+export type Bindings = {
+  DB: D1Database;
+  IMAGES: R2Bucket;
+  ASSETS: Fetcher;
+
+  // 変数（Cloudflare ダッシュボードで登録。wrangler.jsonc には書かない。未設定なら cfg() の既定値）
+  SITE_URL?: string;
+  SITE_NAME?: string;
+  IMAGE_BASE_URL?: string;
+  TURNSTILE_SITE_KEY?: string;
+  AWS_SES_REGION?: string;
+  MAIL_FROM?: string;
+
+  // シークレット
+  TURNSTILE_SECRET_KEY?: string;
+  AWS_SES_ACCESS_KEY_ID?: string;
+  AWS_SES_SECRET_ACCESS_KEY?: string;
+};
+
+export type AdminUser = {
+  id: number;
+  username: string;
+  email: string;
+  display_name: string;
+  is_active: number;
+  must_change_password: number;
+  last_login_at: string | null;
+};
+
+export type AdminSession = {
+  id: string;
+  user_id: number;
+  csrf_token: string;
+  expires_at: string;
+};
+
+export type Variables = {
+  user: AdminUser;
+  session: AdminSession;
+};
+
+export type AppEnv = { Bindings: Bindings; Variables: Variables };
+
+const trimSlash = (s: string) => s.replace(/\/+$/, '');
+
+/** 環境変数を既定値付きで読む */
+export function cfg(env: Bindings) {
+  return {
+    siteUrl: trimSlash(env.SITE_URL || 'https://mahoroba.page'),
+    siteName: env.SITE_NAME || 'まほろば',
+    imageBaseUrl: trimSlash(env.IMAGE_BASE_URL || 'https://img.mahoroba.page'),
+    turnstileSiteKey: env.TURNSTILE_SITE_KEY || '',
+    sesRegion: env.AWS_SES_REGION || 'ap-northeast-1',
+    mailFrom: (env.MAIL_FROM || 'まほろば <no-reply@mahoroba.page>').trim(),
+  };
+}
+export type Cfg = ReturnType<typeof cfg>;
