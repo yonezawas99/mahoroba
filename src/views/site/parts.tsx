@@ -1,0 +1,286 @@
+// 公開サイトの共通コンポーネント（docs/デザインガイドライン.md 7 章の名前に合わせる）
+// 見た目は public/assets/site.css が担当する。ここは構造とクラス名だけを決める
+import type { Child, FC } from 'hono/jsx';
+import type { Cfg } from '../../env';
+import type { CardListing, TopCategory, TopSeller, TopWish } from '../../lib/market';
+import { imageUrl, TYPE_LABEL, yen } from '../../lib/market';
+
+/** アイコン。public/assets/img/icons.svg の symbol を参照する */
+export const Icon: FC<{ name: string; class?: string }> = ({ name, class: cls }) => (
+  <svg class={`icon ${cls || ''}`} aria-hidden="true" focusable="false">
+    <use href={`/assets/img/icons.svg#${name}`} />
+  </svg>
+);
+
+export const Logo: FC<{ sub?: string }> = ({ sub }) => (
+  <a class="logo" href="/" aria-label="まほろば トップへ">
+    <Icon name="logo-moon" class="logo__mark" />
+    <span class="logo__text">
+      <span class="logo__name">まほろば</span>
+      {sub && <span class="logo__sub">{sub}</span>}
+    </span>
+  </a>
+);
+
+export const SearchBar: FC<{ placeholder: string; class?: string; q?: string }> = ({ placeholder, class: cls, q }) => (
+  <form class={`search ${cls || ''}`} action="/explore" method="get" role="search">
+    <Icon name="search" class="search__icon" />
+    <input class="search__input" type="search" name="q" value={q || ''} placeholder={placeholder} aria-label="商品・サービスを検索" maxlength={80} />
+    <button class="search__submit" type="submit">検索</button>
+  </form>
+);
+
+export const NAV_CATEGORIES = [
+  { href: '/explore', label: 'すべて' },
+  { href: '/categories/fortune', label: '占い・鑑定' },
+  { href: '/categories/prayer', label: '祈祷・ヒーリング' },
+  { href: '/categories/stone', label: '天然石・パワーストーン' },
+  { href: '/categories/charm', label: 'お守り・開運グッズ' },
+  { href: '/wishes', label: '願いから探す' },
+];
+
+export const Header: FC = () => (
+  <header class="header">
+    <div class="header__main container">
+      <Logo sub="スピリチュアルマーケットプレイス" />
+      <SearchBar class="header__search" placeholder="占い・祈祷・天然石などを検索" />
+      <nav class="header__actions" aria-label="会員メニュー">
+        <a class="header__action" href="/favorites">
+          <Icon name="heart" />
+          <span>お気に入り</span>
+        </a>
+        <a class="header__action header__action--pc" href="/messages">
+          <Icon name="message" />
+          <span>メッセージ</span>
+        </a>
+        <a class="header__action header__action--sp" href="/notifications">
+          <Icon name="bell" />
+          <span>通知</span>
+        </a>
+        <a class="header__action header__action--pc" href="/account">
+          <Icon name="user" />
+          <span>マイページ</span>
+        </a>
+        <a class="btn btn--primary header__sell" href="/seller/start">
+          <Icon name="plus" />
+          出品する
+        </a>
+      </nav>
+    </div>
+    <nav class="header__nav" aria-label="カテゴリー">
+      <ul class="container">
+        {NAV_CATEGORIES.map((n) => (
+          <li>
+            <a href={n.href}>{n.label}</a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  </header>
+);
+
+export const MobileBottomNavigation: FC<{ current?: string }> = ({ current }) => {
+  const items = [
+    { href: '/', icon: 'home', label: 'ホーム' },
+    { href: '/explore', icon: 'search', label: '探す' },
+    { href: '/favorites', icon: 'heart', label: 'お気に入り' },
+    { href: '/messages', icon: 'message', label: 'メッセージ' },
+    { href: '/account', icon: 'user', label: 'マイページ' },
+  ];
+  return (
+    <nav class="bottom-nav" aria-label="メインメニュー">
+      {items.map((i) => (
+        <a class={`bottom-nav__item${current === i.href ? ' is-current' : ''}`} href={i.href} aria-current={current === i.href ? 'page' : undefined}>
+          <Icon name={i.icon} />
+          <span>{i.label}</span>
+        </a>
+      ))}
+    </nav>
+  );
+};
+
+const FOOTER_COLUMNS = [
+  {
+    title: '商品を探す',
+    links: [
+      { href: '/categories/fortune', label: '占い・鑑定' },
+      { href: '/categories/prayer', label: '祈祷・ヒーリング' },
+      { href: '/categories/stone', label: '天然石・パワーストーン' },
+      { href: '/categories/charm', label: 'お守り・開運グッズ' },
+      { href: '/wishes', label: '願いから探す' },
+    ],
+  },
+  {
+    title: 'ご利用ガイド',
+    links: [
+      { href: '/guide/buy', label: '購入者ガイド' },
+      { href: '/guide/sell', label: '出品者ガイド' },
+      { href: '/faq', label: 'よくある質問' },
+      { href: '/safety', label: '安全・安心への取り組み' },
+      { href: '/contact', label: 'お問い合わせ' },
+    ],
+  },
+  {
+    title: '運営情報',
+    links: [
+      { href: '/about', label: 'サービスについて' },
+      { href: '/company', label: '運営会社' },
+      { href: '/terms', label: '利用規約' },
+      { href: '/privacy', label: 'プライバシーポリシー' },
+      { href: '/commercial', label: '特定商取引法に関する表示' },
+      { href: '/guidelines', label: '出品ガイドライン' },
+    ],
+  },
+];
+
+export const Footer: FC = () => (
+  <footer class="footer">
+    <div class="footer__inner container">
+      <div class="footer__brand">
+        <Logo sub="mahoroba.page" />
+        <p class="footer__copy">あなたの願いが、見つかる場所。</p>
+      </div>
+      {FOOTER_COLUMNS.map((col) => (
+        <nav class="footer__col" aria-label={col.title}>
+          <h2 class="footer__title">{col.title}</h2>
+          <ul>
+            {col.links.map((l) => (
+              <li>
+                <a href={l.href}>{l.label}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ))}
+    </div>
+    <p class="footer__legal container">Copyright © MAHOROBA</p>
+  </footer>
+);
+
+/** お気に入りボタン（会員機能の実装まではログイン画面への導線） */
+export const FavoriteButton: FC<{ listingId: number }> = ({ listingId }) => (
+  <a class="fav" href={`/login?next=${encodeURIComponent(`/items/${listingId}`)}`} aria-label="お気に入りに追加">
+    <Icon name="heart" />
+  </a>
+);
+
+export const ProductCard: FC<{ conf: Cfg; item: CardListing; compact?: boolean }> = ({ conf, item, compact }) => {
+  const img = imageUrl(conf, item.image_key);
+  const avatar = imageUrl(conf, item.seller_avatar_key);
+  return (
+    <article class={`product-card${compact ? ' product-card--compact' : ''}`}>
+      <a class="product-card__link" href={`/items/${item.id}`}>
+        <div class="product-card__media">
+          {img ? <img src={img} alt="" loading="lazy" width={600} height={600} /> : <span class="product-card__noimage" />}
+          <span class="badge badge--category">{item.category_name}</span>
+        </div>
+        <div class="product-card__body">
+          <span class={`badge badge--type badge--${item.type}`}>{TYPE_LABEL[item.type]}</span>
+          <h3 class="product-card__title">{item.title}</h3>
+          <p class="product-card__price">{yen(item.price)}</p>
+          <p class="product-card__seller">
+            {avatar ? <img src={avatar} alt="" loading="lazy" width={64} height={64} /> : <span class="product-card__avatar" />}
+            <span class="product-card__seller-name">{item.seller_name}</span>
+            {!compact && item.seller_specialty && <span class="product-card__seller-sub">{item.seller_specialty}</span>}
+          </p>
+        </div>
+      </a>
+      <FavoriteButton listingId={item.id} />
+    </article>
+  );
+};
+
+export const SellerCard: FC<{ conf: Cfg; seller: TopSeller }> = ({ conf, seller }) => {
+  const avatar = imageUrl(conf, seller.avatar_key);
+  return (
+    <a class="seller-card" href={`/sellers/${seller.id}`}>
+      {avatar ? <img class="seller-card__avatar" src={avatar} alt="" loading="lazy" width={160} height={160} /> : <span class="seller-card__avatar" />}
+      <div class="seller-card__head">
+        <h3 class="seller-card__name">
+          {seller.name}
+          {seller.reading && <small>（{seller.reading}）</small>}
+        </h3>
+        {seller.specialty && <span class="badge badge--specialty">{seller.specialty}</span>}
+      </div>
+      <p class="seller-card__bio">{seller.bio}</p>
+    </a>
+  );
+};
+
+export const CategoryCard: FC<{ conf: Cfg; category: TopCategory }> = ({ conf, category }) => {
+  const img = imageUrl(conf, category.image_key);
+  return (
+    <a class="category-card" href={`/categories/${category.slug}`}>
+      <div class="category-card__media">{img && <img src={img} alt="" loading="lazy" width={900} height={600} />}</div>
+      <div class="category-card__body">
+        <h3 class="category-card__name">{category.name}</h3>
+        <p class="category-card__desc">{category.description}</p>
+        <Icon name="chevron-right" class="category-card__arrow" />
+      </div>
+    </a>
+  );
+};
+
+export const WishCategoryCard: FC<{ conf: Cfg; wish: TopWish }> = ({ conf, wish }) => {
+  const img = imageUrl(conf, wish.image_key);
+  return (
+    <a class="wish-card" href={`/wishes/${wish.slug}`}>
+      {img && <img class="wish-card__bg" src={img} alt="" loading="lazy" width={480} height={600} />}
+      <span class="wish-card__label">
+        <Icon name={`wish-${wish.icon}`} class="wish-card__icon" />
+        <span class="wish-card__name">{wish.name}</span>
+      </span>
+    </a>
+  );
+};
+
+/** セクション見出し。variant: center = 中央の飾り罫つき / row = 左寄せ + 「もっと見る」 */
+export const SectionHeading: FC<{ title: string; lead?: string; variant?: 'center' | 'row'; moreHref?: string; id?: string }> = ({ title, lead, variant = 'center', moreHref, id }) => (
+  <div class={`section-heading section-heading--${variant}`}>
+    <h2 class="section-heading__title" id={id}>
+      {variant === 'row' && <Icon name="sparkle" class="section-heading__mark" />}
+      {title}
+    </h2>
+    {lead && <p class="section-heading__lead">{lead}</p>}
+    {moreHref && (
+      <a class="section-heading__more" href={moreHref}>
+        もっと見る
+        <Icon name="chevron-right" />
+      </a>
+    )}
+  </div>
+);
+
+export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; path: string; children?: Child }> = ({ conf, title, description, path, children }) => {
+  const fullTitle = title ? `${title} | ${conf.siteName}` : `${conf.siteName} | あなたの願いが、見つかる場所。`;
+  const desc = description || '占い・祈祷・天然石・お守りなど、心に寄り添うスピリチュアルのマーケットプレイス「まほろば」。';
+  return (
+    <html lang="ja">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <title>{fullTitle}</title>
+        <meta name="description" content={desc} />
+        {!conf.indexable && <meta name="robots" content="noindex, nofollow" />}
+        <link rel="canonical" href={`${conf.siteUrl}${path}`} />
+        <meta property="og:title" content={fullTitle} />
+        <meta property="og:description" content={desc} />
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content={`${conf.siteUrl}${path}`} />
+        <meta name="theme-color" content="#241B30" />
+        <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml" />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Shippori+Mincho:wght@500;600;700&family=Zen+Maru+Gothic:wght@500;700&display=swap" />
+        <link rel="stylesheet" href="/assets/site.css" />
+      </head>
+      <body>
+        <a class="skip-link" href="#main">本文へ移動</a>
+        <Header />
+        <main id="main">{children}</main>
+        <Footer />
+        <MobileBottomNavigation current={path} />
+      </body>
+    </html>
+  );
+};

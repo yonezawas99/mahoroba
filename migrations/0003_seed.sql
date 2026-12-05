@@ -1,0 +1,96 @@
+-- ============================================================
+-- 0003_seed: カテゴリー・願いの初期データと、デザイン確認用のサンプル出品者・出品
+--   サンプル（is_demo = 1）は公開前に管理画面から削除する。評価・レビュー・実績は入れていない
+-- ============================================================
+
+INSERT INTO categories (slug, name, description, image_key, sort_order) VALUES ('fortune', '占い・鑑定', 'タロット・西洋占星術・数秘術・霊視・四柱推命 など', '/assets/img/cat-fortune.webp', 10);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'fortune'), 'tarot', 'タロット占い', 10);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'fortune'), 'reishi', '霊視・霊感占い', 20);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'fortune'), 'shichusuimei', '四柱推命', 30);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'fortune'), 'astrology', '西洋占星術', 40);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'fortune'), 'numerology', '数秘術', 50);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'fortune'), 'palm', '手相', 60);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'fortune'), 'oracle', 'オラクルカード', 70);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'fortune'), 'love-consult', '恋愛相談', 80);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'fortune'), 'reunion-consult', '復縁相談', 90);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'fortune'), 'compatibility', '相性鑑定', 100);
+INSERT INTO categories (slug, name, description, image_key, sort_order) VALUES ('prayer', '祈祷・ヒーリング', '祈祷・浄化・遠隔ヒーリング・瞑想サポート など', '/assets/img/cat-prayer.webp', 20);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'prayer'), 'enmusubi-prayer', '縁結び祈願', 10);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'prayer'), 'love-prayer', '恋愛成就祈願', 20);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'prayer'), 'luck-prayer', '開運祈願', 30);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'prayer'), 'money-prayer', '金運祈願', 40);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'prayer'), 'yakuyoke-prayer', '厄除け祈願', 50);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'prayer'), 'remote-healing', '遠隔ヒーリング', 60);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'prayer'), 'purification', '浄化サービス', 70);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'prayer'), 'prayer-other', 'その他スピリチュアルサービス', 80);
+INSERT INTO categories (slug, name, description, image_key, sort_order) VALUES ('stone', '天然石・パワーストーン', 'ブレスレット・原石・さざれ石・アクセサリー など', '/assets/img/cat-stone.webp', 30);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'stone'), 'crystal', '水晶', 10);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'stone'), 'amethyst', 'アメジスト', 20);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'stone'), 'rose-quartz', 'ローズクォーツ', 30);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'stone'), 'bracelet', '天然石ブレスレット', 40);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'stone'), 'rough-stone', '原石', 50);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'stone'), 'stone-accessory', 'アクセサリー', 60);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'stone'), 'stone-other', 'その他天然石商品', 70);
+INSERT INTO categories (slug, name, description, image_key, sort_order) VALUES ('charm', 'お守り・開運グッズ', 'お守り・護符・開運アイテム・浄化用品 など', '/assets/img/cat-charm.webp', 40);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'charm'), 'omamori', 'お守り', 10);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'charm'), 'gofu', '護符', 20);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'charm'), 'luck-accessory', '開運アクセサリー', 30);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'charm'), 'handmade', 'ハンドメイド雑貨', 40);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'charm'), 'purify-goods', '浄化用品', 50);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'charm'), 'incense', 'お香', 60);
+INSERT INTO categories (parent_id, slug, name, sort_order) VALUES ((SELECT id FROM categories WHERE slug = 'charm'), 'charm-other', 'その他スピリチュアル関連商品', 70);
+
+INSERT INTO wishes (slug, name, icon, image_key, sort_order) VALUES ('love', '恋愛・復縁', 'heart', '/assets/img/wish-love.webp', 10);
+INSERT INTO wishes (slug, name, icon, image_key, sort_order) VALUES ('enmusubi', '縁結び', 'ribbon', '/assets/img/wish-en.webp', 20);
+INSERT INTO wishes (slug, name, icon, image_key, sort_order) VALUES ('money', '金運・財運', 'coin', '/assets/img/wish-money.webp', 30);
+INSERT INTO wishes (slug, name, icon, image_key, sort_order) VALUES ('work', '仕事・転職', 'key', '/assets/img/wish-work.webp', 40);
+INSERT INTO wishes (slug, name, icon, image_key, sort_order) VALUES ('relation', '人間関係', 'flower', '/assets/img/wish-relation.webp', 50);
+INSERT INTO wishes (slug, name, icon, image_key, sort_order) VALUES ('future', '将来・人生', 'moon', '/assets/img/wish-future.webp', 60);
+INSERT INTO wishes (slug, name, icon, image_key, sort_order) VALUES ('luck', '開運・厄除け', 'clover', '/assets/img/wish-luck.webp', 70);
+INSERT INTO wishes (slug, name, icon, image_key, sort_order) VALUES ('healing', '心の癒やし', 'feather', '/assets/img/wish-heal.webp', 80);
+
+INSERT INTO sellers (name, reading, specialty, bio, avatar_key, is_featured, featured_order, is_demo) VALUES ('月詠', 'つくよみ', 'タロット・西洋占星術', 'カードと星の配置から、いまの気持ちを整理するお手伝いをしています。', '/assets/img/demo/avatar-moon.webp', 1, 10, 1);
+INSERT INTO sellers (name, reading, specialty, bio, avatar_key, is_featured, featured_order, is_demo) VALUES ('天石堂', 'てんせきどう', '天然石・パワーストーン', 'ひとつずつ選んだ天然石を、ブレスレットや原石のままお届けします。', '/assets/img/demo/avatar-stone.webp', 1, 20, 1);
+INSERT INTO sellers (name, reading, specialty, bio, avatar_key, is_featured, featured_order, is_demo) VALUES ('真和', 'まな', '祈祷・祈願', 'ご依頼ごとにお話をうかがい、丁寧にご祈祷いたします。遠隔でのご依頼も承ります。', '/assets/img/demo/avatar-flower.webp', 1, 30, 1);
+INSERT INTO sellers (name, reading, specialty, bio, avatar_key, is_featured, featured_order, is_demo) VALUES ('和のしずく', 'なごみのしずく', 'ヒーリング・浄化用品', '音と香りで、ゆっくり過ごす時間をお届けします。', '/assets/img/demo/avatar-lotus.webp', 1, 40, 1);
+INSERT INTO sellers (name, reading, specialty, bio, avatar_key, is_featured, featured_order, is_demo) VALUES ('月ノ守', 'つきのもり', 'お守り・ハンドメイド', '刺繍のお守りをひとつずつ手作りしています。', '/assets/img/demo/avatar-moon.webp', 0, 50, 1);
+
+INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, is_featured, featured_order, is_demo, published_at) VALUES ((SELECT id FROM sellers WHERE name = '月詠' AND is_demo = 1), (SELECT id FROM categories WHERE slug = 'tarot'), 'delivery', 'タロットで読み解く、今の気持ちとこれから', 'ご相談内容をもとにタロットを展開し、カードの意味と読み取った内容を文章でお届けします。', 5000, '/assets/img/demo/item-tarot.webp', '{"method": "タロット（ウェイト版）", "required_info": "ご相談内容・お名前（ニックネーム可）", "delivery_format": "テキスト（1,500〜2,000字程度）", "delivery_days": "3日以内"}', '効果や結果を保証するものではありません。', 'published', 1, 10, 1, '2026-12-05T20:00:00.000Z');
+INSERT INTO listing_images (listing_id, key, sort_order) VALUES ((SELECT id FROM listings WHERE title = 'タロットで読み解く、今の気持ちとこれから' AND is_demo = 1), '/assets/img/demo/item-tarot.webp', 0);
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = 'タロットで読み解く、今の気持ちとこれから' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'love'));
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = 'タロットで読み解く、今の気持ちとこれから' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'future'));
+INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, is_featured, featured_order, is_demo, published_at) VALUES ((SELECT id FROM sellers WHERE name = '真和' AND is_demo = 1), (SELECT id FROM categories WHERE slug = 'enmusubi-prayer'), 'session', '縁結びのご祈祷（遠隔でも承ります）', 'お名前とお願いごとをうかがい、ご祈祷いたします。実施後に完了のご報告をお送りします。', 10000, '/assets/img/demo/item-prayer.webp', '{"method": "遠隔でのご祈祷", "schedule": "お申し込み後に日程をご相談", "scope": "ご祈祷 1 回と完了のご報告", "report_method": "メッセージでご報告"}', '効果や結果を保証するものではありません。', 'published', 1, 20, 1, '2026-12-05T19:00:00.000Z');
+INSERT INTO listing_images (listing_id, key, sort_order) VALUES ((SELECT id FROM listings WHERE title = '縁結びのご祈祷（遠隔でも承ります）' AND is_demo = 1), '/assets/img/demo/item-prayer.webp', 0);
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = '縁結びのご祈祷（遠隔でも承ります）' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'enmusubi'));
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = '縁結びのご祈祷（遠隔でも承ります）' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'love'));
+INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, is_featured, featured_order, is_demo, published_at) VALUES ((SELECT id FROM sellers WHERE name = '天石堂' AND is_demo = 1), (SELECT id FROM categories WHERE slug = 'bracelet'), 'goods', 'ローズクォーツ ブレスレット（8mm玉）', 'やわらかな色合いのローズクォーツを使ったブレスレットです。内周はご希望に合わせて調整します。', 6800, '/assets/img/demo/item-rosequartz.webp', '{"stock": "3", "condition": "新品", "shipping_method": "ネコポス", "shipping_fee": "送料込み", "ship_days": "2〜3日で発送"}', '効果や結果を保証するものではありません。', 'published', 1, 30, 1, '2026-12-05T18:00:00.000Z');
+INSERT INTO listing_images (listing_id, key, sort_order) VALUES ((SELECT id FROM listings WHERE title = 'ローズクォーツ ブレスレット（8mm玉）' AND is_demo = 1), '/assets/img/demo/item-rosequartz.webp', 0);
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = 'ローズクォーツ ブレスレット（8mm玉）' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'love'));
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = 'ローズクォーツ ブレスレット（8mm玉）' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'healing'));
+INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, is_featured, featured_order, is_demo, published_at) VALUES ((SELECT id FROM sellers WHERE name = '月ノ守' AND is_demo = 1), (SELECT id FROM categories WHERE slug = 'omamori'), 'goods', '月のお守り（白地・花の刺繍）', '白地に花の刺繍を施した手作りのお守りです。ひとつずつ仕上がりが少し異なります。', 4200, '/assets/img/demo/item-moon-charm.webp', '{"stock": "5", "condition": "新品（ハンドメイド）", "shipping_method": "普通郵便", "shipping_fee": "送料込み", "ship_days": "3〜5日で発送"}', '効果や結果を保証するものではありません。', 'published', 1, 40, 1, '2026-12-05T17:00:00.000Z');
+INSERT INTO listing_images (listing_id, key, sort_order) VALUES ((SELECT id FROM listings WHERE title = '月のお守り（白地・花の刺繍）' AND is_demo = 1), '/assets/img/demo/item-moon-charm.webp', 0);
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = '月のお守り（白地・花の刺繍）' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'luck'));
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = '月のお守り（白地・花の刺繍）' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'healing'));
+INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, is_featured, featured_order, is_demo, published_at) VALUES ((SELECT id FROM sellers WHERE name = '月詠' AND is_demo = 1), (SELECT id FROM categories WHERE slug = 'tarot'), 'delivery', 'これから一年の流れを読む 総合リーディング', '恋愛・仕事・人間関係などテーマを決めず、これから一年の流れをカードで読み解きます。', 4500, '/assets/img/demo/item-reading.webp', '{"method": "タロット・オラクルカード", "required_info": "お名前（ニックネーム可）・生年月日（任意）", "delivery_format": "テキストとカード写真", "delivery_days": "5日以内"}', '効果や結果を保証するものではありません。', 'published', 0, 50, 1, '2026-12-04T16:00:00.000Z');
+INSERT INTO listing_images (listing_id, key, sort_order) VALUES ((SELECT id FROM listings WHERE title = 'これから一年の流れを読む 総合リーディング' AND is_demo = 1), '/assets/img/demo/item-reading.webp', 0);
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = 'これから一年の流れを読む 総合リーディング' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'future'));
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = 'これから一年の流れを読む 総合リーディング' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'work'));
+INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, is_featured, featured_order, is_demo, published_at) VALUES ((SELECT id FROM sellers WHERE name = '天石堂' AND is_demo = 1), (SELECT id FROM categories WHERE slug = 'amethyst'), 'goods', 'アメジストクラスター（約120g）', '濃い紫の結晶がきれいに並んだアメジストクラスターです。お部屋のインテリアにもどうぞ。', 3900, '/assets/img/demo/item-amethyst.webp', '{"stock": "1", "condition": "新品（天然石のため内包物があります）", "shipping_method": "宅急便コンパクト", "shipping_fee": "送料込み", "ship_days": "2〜3日で発送"}', '効果や結果を保証するものではありません。', 'published', 0, 60, 1, '2026-12-04T15:00:00.000Z');
+INSERT INTO listing_images (listing_id, key, sort_order) VALUES ((SELECT id FROM listings WHERE title = 'アメジストクラスター（約120g）' AND is_demo = 1), '/assets/img/demo/item-amethyst.webp', 0);
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = 'アメジストクラスター（約120g）' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'healing'));
+INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, is_featured, featured_order, is_demo, published_at) VALUES ((SELECT id FROM sellers WHERE name = '和のしずく' AND is_demo = 1), (SELECT id FROM categories WHERE slug = 'remote-healing'), 'session', 'シンギングボウル 遠隔ヒーリング（30分）', 'シンギングボウルの音を使った 30 分の遠隔セッションです。終了後に簡単なご報告をお送りします。', 7000, '/assets/img/demo/item-singingbowl.webp', '{"method": "遠隔（ご自宅で静かにお過ごしください）", "schedule": "平日 20〜23 時・土日 終日", "scope": "30 分のセッション 1 回", "report_method": "メッセージでご報告"}', '効果や結果を保証するものではありません。', 'published', 0, 70, 1, '2026-12-04T14:00:00.000Z');
+INSERT INTO listing_images (listing_id, key, sort_order) VALUES ((SELECT id FROM listings WHERE title = 'シンギングボウル 遠隔ヒーリング（30分）' AND is_demo = 1), '/assets/img/demo/item-singingbowl.webp', 0);
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = 'シンギングボウル 遠隔ヒーリング（30分）' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'healing'));
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = 'シンギングボウル 遠隔ヒーリング（30分）' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'relation'));
+INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, is_featured, featured_order, is_demo, published_at) VALUES ((SELECT id FROM sellers WHERE name = '月ノ守' AND is_demo = 1), (SELECT id FROM categories WHERE slug = 'omamori'), 'goods', '桜の刺繍お守り（金色）', '金色の布に桜を刺繍したお守りです。鞄や財布に入れやすい小さめのサイズです。', 4800, '/assets/img/demo/item-sakura-charm.webp', '{"stock": "4", "condition": "新品（ハンドメイド）", "shipping_method": "普通郵便", "shipping_fee": "送料込み", "ship_days": "3〜5日で発送"}', '効果や結果を保証するものではありません。', 'published', 0, 80, 1, '2026-12-04T13:00:00.000Z');
+INSERT INTO listing_images (listing_id, key, sort_order) VALUES ((SELECT id FROM listings WHERE title = '桜の刺繍お守り（金色）' AND is_demo = 1), '/assets/img/demo/item-sakura-charm.webp', 0);
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = '桜の刺繍お守り（金色）' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'money'));
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = '桜の刺繍お守り（金色）' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'work'));
+INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, is_featured, featured_order, is_demo, published_at) VALUES ((SELECT id FROM sellers WHERE name = '月詠' AND is_demo = 1), (SELECT id FROM categories WHERE slug = 'astrology'), 'delivery', '西洋占星術 出生図リーディング', '生まれたときの星の配置（出生図）から、性質や傾向を読み解いてお伝えします。', 6000, '/assets/img/demo/item-astrology.webp', '{"method": "西洋占星術", "required_info": "生年月日・出生時刻・出生地", "delivery_format": "PDF（図と解説 5〜8 ページ）", "delivery_days": "7日以内"}', '効果や結果を保証するものではありません。', 'published', 0, 90, 1, '2026-12-03T12:00:00.000Z');
+INSERT INTO listing_images (listing_id, key, sort_order) VALUES ((SELECT id FROM listings WHERE title = '西洋占星術 出生図リーディング' AND is_demo = 1), '/assets/img/demo/item-astrology.webp', 0);
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = '西洋占星術 出生図リーディング' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'future'));
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = '西洋占星術 出生図リーディング' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'relation'));
+INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, is_featured, featured_order, is_demo, published_at) VALUES ((SELECT id FROM sellers WHERE name = '和のしずく' AND is_demo = 1), (SELECT id FROM categories WHERE slug = 'incense'), 'goods', 'ホワイトセージとお香のセット', 'ホワイトセージの束とお香、小皿のセットです。香りを楽しむ時間にお使いください。', 2800, '/assets/img/demo/item-incense.webp', '{"stock": "8", "condition": "新品", "shipping_method": "ネコポス", "shipping_fee": "送料込み", "ship_days": "2〜3日で発送"}', '効果や結果を保証するものではありません。', 'published', 0, 100, 1, '2026-12-03T11:00:00.000Z');
+INSERT INTO listing_images (listing_id, key, sort_order) VALUES ((SELECT id FROM listings WHERE title = 'ホワイトセージとお香のセット' AND is_demo = 1), '/assets/img/demo/item-incense.webp', 0);
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = 'ホワイトセージとお香のセット' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'healing'));
+INSERT INTO listing_wishes (listing_id, wish_id) VALUES ((SELECT id FROM listings WHERE title = 'ホワイトセージとお香のセット' AND is_demo = 1), (SELECT id FROM wishes WHERE slug = 'luck'));

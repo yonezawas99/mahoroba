@@ -1,30 +1,39 @@
-// 管理画面のビュー（hono/jsx SSR。インラインスクリプトは使わない = CSP で禁止している）
+// 管理画面の共通ビュー（hono/jsx SSR）。WordPress の管理画面に近い「左メニュー + 上部バー + 一覧表」の構成
+// 見た目は public/assets/admin.css、動きは public/assets/admin.js（インラインスクリプトは CSP で禁止）
 import type { Child, FC } from 'hono/jsx';
 import type { AdminUser } from '../env';
-import type { ImageRow } from '../lib/images';
 import { ADMIN_BASE } from '../lib/auth';
 
 export type Flash = { type: 'success' | 'error'; text: string };
+export type NavCounts = { pending: number; reports: number; contacts: number };
 
-const Shell: FC<{ title: string; siteName: string; turnstile?: boolean; children?: Child }> = ({ title, siteName, turnstile, children }) => (
+const Icon: FC<{ name: string }> = ({ name }) => (
+  <svg class="icon" aria-hidden="true" focusable="false">
+    <use href={`/assets/img/icons.svg#${name}`} />
+  </svg>
+);
+
+const Shell: FC<{ title: string; siteName: string; bodyClass: string; turnstile?: boolean; children?: Child }> = ({ title, siteName, bodyClass, turnstile, children }) => (
   <html lang="ja">
     <head>
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <meta name="robots" content="noindex, nofollow" />
       <title>{`${title} | ${siteName} 管理`}</title>
+      <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml" />
       <link rel="stylesheet" href="/assets/admin.css" />
       {turnstile && <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>}
+      <script src="/assets/admin.js" defer></script>
     </head>
-    <body>{children}</body>
+    <body class={bodyClass}>{children}</body>
   </html>
 );
 
-const Messages: FC<{ flash?: Flash; errors?: string[] }> = ({ flash, errors }) => (
+export const Notices: FC<{ flash?: Flash; errors?: string[] }> = ({ flash, errors }) => (
   <>
-    {flash && <p class={`msg ${flash.type}`}>{flash.text}</p>}
+    {flash && <p class={`notice notice--${flash.type}`}>{flash.text}</p>}
     {errors && errors.length > 0 && (
-      <ul class="msg error">
+      <ul class="notice notice--error">
         {errors.map((e) => (
           <li>{e}</li>
         ))}
@@ -34,133 +43,221 @@ const Messages: FC<{ flash?: Flash; errors?: string[] }> = ({ flash, errors }) =
 );
 
 export const LoginPage: FC<{ siteName: string; siteKey: string; error?: string }> = ({ siteName, siteKey, error }) => (
-  <Shell title="ログイン" siteName={siteName} turnstile>
+  <Shell title="ログイン" siteName={siteName} bodyClass="login-page" turnstile>
     <main class="login">
-      <h1>{siteName} 管理</h1>
-      {error && <p class="msg error">{error}</p>}
-      {!siteKey && <p class="msg error">TURNSTILE_SITE_KEY が未設定のためログインできません。</p>}
-      <form method="post" action={`${ADMIN_BASE}/login`}>
-        <label>
-          ユーザー名
+      <h1 class="login__title">
+        <Icon name="logo-moon" />
+        {siteName} 管理
+      </h1>
+      {error && <p class="notice notice--error">{error}</p>}
+      {!siteKey && <p class="notice notice--error">TURNSTILE_SITE_KEY が未設定のためログインできません。</p>}
+      <form method="post" action={`${ADMIN_BASE}/login`} class="login__form">
+        <label class="field">
+          <span class="field__label">ユーザー名</span>
           <input type="text" name="username" autocomplete="username" maxlength={64} required autofocus />
         </label>
-        <label>
-          パスワード
+        <label class="field">
+          <span class="field__label">パスワード</span>
           <input type="password" name="password" autocomplete="current-password" maxlength={128} required />
         </label>
         <div class="cf-turnstile" data-sitekey={siteKey}></div>
-        <button type="submit">ログイン</button>
+        <button type="submit" class="btn btn--primary btn--block">
+          ログイン
+        </button>
       </form>
     </main>
   </Shell>
 );
 
-type PageProps = { siteName: string; me: AdminUser; csrf: string; flash?: Flash; errors?: string[] };
+type NavItem = { href: string; label: string; icon: string; badge?: number; children?: { href: string; label: string; badge?: number }[] };
 
-const Page: FC<PageProps & { title: string; children?: Child }> = ({ title, siteName, me, csrf, flash, errors, children }) => (
-  <Shell title={title} siteName={siteName}>
-    <header class="bar">
-      <strong>{siteName} 管理</strong>
-      <nav>
-        <a href={`${ADMIN_BASE}/`}>ダッシュボード</a>
-        <a href={`${ADMIN_BASE}/images`}>画像</a>
-        <a href={`${ADMIN_BASE}/password`}>パスワード変更</a>
+const navItems = (n: NavCounts): NavItem[] => [
+  { href: '', label: 'ダッシュボード', icon: 'a-dashboard' },
+  {
+    href: '/listings',
+    label: '出品',
+    icon: 'a-list',
+    badge: n.pending,
+    children: [
+      { href: '/listings', label: '出品一覧' },
+      { href: '/listings?status=pending', label: '審査待ち', badge: n.pending },
+      { href: '/listings/new', label: '新規追加' },
+    ],
+  },
+  { href: '/sellers', label: '出品者', icon: 'a-store' },
+  { href: '/users', label: '会員', icon: 'a-users' },
+  {
+    href: '/categories',
+    label: '分類',
+    icon: 'a-folder',
+    children: [
+      { href: '/categories', label: 'カテゴリー' },
+      { href: '/wishes', label: '願い' },
+    ],
+  },
+  { href: '/requests', label: '購入希望', icon: 'a-inbox' },
+  { href: '/reports', label: '通報', icon: 'a-flag', badge: n.reports },
+  { href: '/contacts', label: 'お問い合わせ', icon: 'a-mail', badge: n.contacts },
+  { href: '/images', label: 'メディア', icon: 'a-image' },
+  { href: '/password', label: 'パスワード変更', icon: 'a-lock' },
+];
+
+export type LayoutProps = {
+  siteName: string;
+  me: AdminUser;
+  csrf: string;
+  counts: NavCounts;
+  /** ADMIN_BASE を除いた現在のパス（例: /listings/3） */
+  current: string;
+  title: string;
+  /** 見出し横のボタン（例: 新規追加） */
+  action?: { href: string; label: string };
+  flash?: Flash;
+  errors?: string[];
+  children?: Child;
+};
+
+export const AdminLayout: FC<LayoutProps> = ({ siteName, me, csrf, counts, current, title, action, flash, errors, children }) => {
+  const isCurrent = (href: string) => (href === '' ? current === '' || current === '/' : current === href || current.startsWith(href + '/'));
+  return (
+    <Shell title={title} siteName={siteName} bodyClass="admin">
+      <header class="admin-top">
+        <button type="button" class="admin-top__menu" data-toggle="admin-side" aria-label="メニューを開閉">
+          <Icon name="menu" />
+        </button>
+        <a class="admin-top__site" href={`${ADMIN_BASE}/`}>
+          <Icon name="logo-moon" />
+          {siteName}
+        </a>
+        <a class="admin-top__link" href="/" target="_blank" rel="noopener">
+          <Icon name="a-external" />
+          サイトを表示
+        </a>
+        <form method="post" action={`${ADMIN_BASE}/logout`} class="admin-top__user">
+          <input type="hidden" name="_csrf" value={csrf} />
+          <span>{me.display_name || me.username}</span>
+          <button type="submit" class="admin-top__logout">
+            <Icon name="a-logout" />
+            ログアウト
+          </button>
+        </form>
+      </header>
+      <nav class="admin-side" id="admin-side" aria-label="管理メニュー">
+        <ul class="admin-menu">
+          {navItems(counts).map((item) => {
+            const open = isCurrent(item.href) || (item.children || []).some((ch) => isCurrent(ch.href.split('?')[0]));
+            return (
+              <li class={`admin-menu__item${open ? ' is-current' : ''}`}>
+                <a href={`${ADMIN_BASE}${item.href || '/'}`}>
+                  <Icon name={item.icon} />
+                  <span>{item.label}</span>
+                  {!!item.badge && <span class="count">{item.badge}</span>}
+                </a>
+                {item.children && open && (
+                  <ul class="admin-menu__sub">
+                    {item.children.map((ch) => (
+                      <li>
+                        <a href={`${ADMIN_BASE}${ch.href}`}>
+                          {ch.label}
+                          {!!ch.badge && <span class="count">{ch.badge}</span>}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </nav>
-      <form method="post" action={`${ADMIN_BASE}/logout`}>
-        <input type="hidden" name="_csrf" value={csrf} />
-        <span>{me.display_name || me.username}</span>
-        <button type="submit" class="link">ログアウト</button>
-      </form>
-    </header>
-    <main>
-      <h1>{title}</h1>
-      <Messages flash={flash} errors={errors} />
-      {children}
-    </main>
-  </Shell>
-);
-
-export type ConfigStatus = { label: string; ok: boolean; note?: string }[];
-
-export const DashboardPage: FC<PageProps & { status: ConfigStatus }> = (p) => (
-  <Page title="ダッシュボード" {...p}>
-    <section>
-      <h2>設定状況</h2>
-      <table>
-        <tbody>
-          {p.status.map((s) => (
-            <tr>
-              <th>{s.label}</th>
-              <td class={s.ok ? 'ok' : s.note ? '' : 'ng'}>{s.ok ? '設定済み' : s.note ? '既定値を使用' : '未設定'}</td>
-              <td>{s.note || ''}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-    <section>
-      <h2>テストメール送信（SES）</h2>
-      <form method="post" action={`${ADMIN_BASE}/mail-test`} class="inline">
-        <input type="hidden" name="_csrf" value={p.csrf} />
-        <input type="email" name="to" placeholder="宛先メールアドレス" value={p.me.email} maxlength={254} required />
-        <button type="submit">送信</button>
-      </form>
-    </section>
-  </Page>
-);
-
-export const PasswordPage: FC<PageProps & { force: boolean }> = (p) => (
-  <Page title="パスワード変更" {...p}>
-    {p.force && <p class="msg error">初回ログインのため、パスワードを変更してください。</p>}
-    <form method="post" action={`${ADMIN_BASE}/password`} class="stack">
-      <input type="hidden" name="_csrf" value={p.csrf} />
-      <label>
-        現在のパスワード
-        <input type="password" name="current_password" autocomplete="current-password" maxlength={128} required />
-      </label>
-      <label>
-        新しいパスワード
-        <input type="password" name="new_password" autocomplete="new-password" minlength={12} maxlength={128} required />
-      </label>
-      <label>
-        新しいパスワード（確認）
-        <input type="password" name="new_password2" autocomplete="new-password" minlength={12} maxlength={128} required />
-      </label>
-      <p class="hint">12文字以上・英大文字／英小文字／数字／記号をすべて含む・8種類以上の文字。ユーザー名、推測しやすい語、同じ文字の3連続、連番やキーボード並びは使えません。</p>
-      <button type="submit">変更する</button>
-    </form>
-  </Page>
-);
-
-export const ImagesPage: FC<PageProps & { rows: ImageRow[]; nextBefore: number | null; imageBaseUrl: string }> = (p) => (
-  <Page title="画像" {...p}>
-    <form method="post" action={`${ADMIN_BASE}/images`} enctype="multipart/form-data" class="inline">
-      <input type="hidden" name="_csrf" value={p.csrf} />
-      <input type="file" name="file" accept="image/jpeg,image/png,image/gif,image/webp" required />
-      <button type="submit">アップロード</button>
-    </form>
-    <p class="hint">JPEG / PNG / GIF / WebP・10MB まで。{p.imageBaseUrl} から配信されます。</p>
-    <ul class="images">
-      {p.rows.map((r) => {
-        const url = `${p.imageBaseUrl}/${r.key}`;
-        return (
-          <li>
-            <a href={url} target="_blank" rel="noopener">
-              <img src={url} alt={r.original_name} loading="lazy" />
+      <main class="admin-main">
+        <div class="admin-head">
+          <h1 class="admin-head__title">{title}</h1>
+          {action && (
+            <a class="btn btn--outline btn--sm" href={`${ADMIN_BASE}${action.href}`}>
+              {action.label}
             </a>
-            <input type="text" value={url} readonly />
-            <small>
-              {r.original_name}（{Math.ceil(r.size / 1024)} KB）
-            </small>
-            <form method="post" action={`${ADMIN_BASE}/images/${r.id}/delete`}>
-              <input type="hidden" name="_csrf" value={p.csrf} />
-              <button type="submit" class="link danger">削除</button>
-            </form>
-          </li>
-        );
-      })}
-    </ul>
-    {p.rows.length === 0 && <p>画像はまだありません。</p>}
-    {p.nextBefore && <a href={`${ADMIN_BASE}/images?before=${p.nextBefore}`}>次へ</a>}
-  </Page>
+          )}
+        </div>
+        <Notices flash={flash} errors={errors} />
+        {children}
+      </main>
+    </Shell>
+  );
+};
+
+// ---- 一覧・フォームで使う部品 ----
+
+export const Tabs: FC<{ items: { href: string; label: string; count?: number; current: boolean }[] }> = ({ items }) => (
+  <ul class="subsubsub">
+    {items.map((t) => (
+      <li>
+        <a href={`${ADMIN_BASE}${t.href}`} class={t.current ? 'is-current' : ''} aria-current={t.current ? 'page' : undefined}>
+          {t.label}
+          {t.count !== undefined && <span class="count">（{t.count}）</span>}
+        </a>
+      </li>
+    ))}
+  </ul>
 );
+
+export const SearchForm: FC<{ action: string; q: string; placeholder: string; hidden?: Record<string, string> }> = ({ action, q, placeholder, hidden }) => (
+  <form class="list-search" method="get" action={`${ADMIN_BASE}${action}`}>
+    {Object.entries(hidden || {}).map(([k, v]) => v && <input type="hidden" name={k} value={v} />)}
+    <input type="search" name="q" value={q} placeholder={placeholder} maxlength={80} />
+    <button type="submit" class="btn btn--outline btn--sm">
+      検索
+    </button>
+  </form>
+);
+
+export const Pager: FC<{ nextHref: string | null }> = ({ nextHref }) =>
+  nextHref ? (
+    <p class="pager">
+      <a class="btn btn--outline btn--sm" href={`${ADMIN_BASE}${nextHref}`}>
+        次のページ
+      </a>
+    </p>
+  ) : (
+    <></>
+  );
+
+export const Badge: FC<{ kind: string; children?: Child }> = ({ kind, children }) => <span class={`badge badge--${kind}`}>{children}</span>;
+
+/** フォームの 1 行（WordPress の form-table 相当: 左に項目名、右に入力欄） */
+export const Row: FC<{ label: string; hint?: string; required?: boolean; children?: Child }> = ({ label, hint, required, children }) => (
+  <div class="form-row">
+    <div class="form-row__label">
+      {label}
+      {required && <span class="required">必須</span>}
+    </div>
+    <div class="form-row__body">
+      {children}
+      {hint && <p class="hint">{hint}</p>}
+    </div>
+  </div>
+);
+
+export const Csrf: FC<{ token: string }> = ({ token }) => <input type="hidden" name="_csrf" value={token} />;
+
+/** 確認つきの POST ボタン（data-confirm は admin.js が処理する。JS 無効でも送信はできる） */
+export const PostButton: FC<{ action: string; csrf: string; label: string; confirm?: string; kind?: string; fields?: Record<string, string> }> = ({ action, csrf, label, confirm, kind = 'link', fields }) => (
+  <form method="post" action={`${ADMIN_BASE}${action}`} class="inline-form" data-confirm={confirm}>
+    <Csrf token={csrf} />
+    {Object.entries(fields || {}).map(([k, v]) => (
+      <input type="hidden" name={k} value={v} />
+    ))}
+    <button type="submit" class={`btn btn--${kind} btn--sm`}>
+      {label}
+    </button>
+  </form>
+);
+
+export const Thumb: FC<{ src: string | null }> = ({ src }) => (src ? <img class="thumb" src={src} alt="" loading="lazy" width={48} height={48} /> : <span class="thumb thumb--empty" />);
+
+export const dateJst = (iso: string | null | undefined): string => {
+  if (!iso) return '—';
+  const d = new Date(new Date(iso).getTime() + 9 * 60 * 60 * 1000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+};

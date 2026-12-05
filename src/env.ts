@@ -9,6 +9,8 @@ export type Bindings = {
   SITE_URL?: string;
   SITE_NAME?: string;
   IMAGE_BASE_URL?: string;
+  /** '1' にすると検索エンジンへの掲載を許可する（公開開始時に設定。既定は noindex） */
+  SITE_INDEXABLE?: string;
   TURNSTILE_SITE_KEY?: string;
   AWS_SES_REGION?: string;
   MAIL_FROM?: string;
@@ -51,6 +53,7 @@ export function cfg(env: Bindings) {
     siteUrl: trimSlash(env.SITE_URL || 'https://mahoroba.page'),
     siteName: env.SITE_NAME || 'まほろば',
     imageBaseUrl: trimSlash(env.IMAGE_BASE_URL || 'https://img.mahoroba.page'),
+    indexable: env.SITE_INDEXABLE === '1',
     turnstileSiteKey: env.TURNSTILE_SITE_KEY || '',
     sesRegion: env.AWS_SES_REGION || 'ap-northeast-1',
     mailFrom: (env.MAIL_FROM || 'まほろば <no-reply@mahoroba.page>').trim(),

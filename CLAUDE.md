@@ -20,6 +20,8 @@ Claude Code がプロジェクト全体を通じて参照するインデック�
 - **デザインは `docs/デザインガイドライン.md` に従う**（世界観の領域はダーク、探す領域はライト。スマートフォン最優先）
 - **ページの URL は `docs/サイト構成.md` の表を正とする**。新しいページを足すときは先に表を更新する
 - **確認・審査していない情報を「認証済み」「実績」として表示しない**。ダミーのレビューも置かない
+- **デザインの分担**: 画像生成・CSS・アイコンは Codex（`codex exec`）が作り、Claude は構造（HTML）・ロジック・DB・ドキュメントと、デザインの監修（指示・確認・差し戻し）を担当する。Claude 自身は画像を作らない
+- **サンプルデータ（`is_demo = 1`）は公開前に削除する**。評価・レビュー・実績の表示は入れない
 - **`public/` に非公開情報を置かない**（docs・SQL・.env）。`public/` は全て公開される
 - **ローカル実行は前提にしない**。確認は `npm run typecheck` と `npm run dry-run`、動作は本番（Workers Builds のデプロイ）で見る
 - **回答は簡潔に**。「作業の概要 / ユーザーが実施すること / 次のタスク」を短く書く。長い注意書きは書かない
@@ -89,7 +91,11 @@ Cloudflare Workers + Hono（TypeScript, hono/jsx SSR）/ Workers Assets（`publi
 |---|---|
 | Worker エントリ | `src/index.ts` |
 | 型・設定の既定値 | `src/env.ts` |
-| 管理ルート / ビュー | `src/routes/admin.tsx` / `src/views/admin.tsx` |
+| 公開ルート / ビュー | `src/routes/site.tsx` / `src/views/site/*.tsx`（共通コンポーネントは `parts.tsx`） |
+| マーケットの定数・クエリ | `src/lib/market.ts` |
+| 管理ルート / ビュー | `src/routes/admin.tsx`・`src/routes/admin/*.tsx` / `src/views/admin.tsx` |
+| スタイル・アイコン・画像 | `public/assets/site.css`・`admin.css`・`admin.js` / `public/assets/img/` |
+| デザイン案 | `docs/design/top-reference.png` |
 | 認証・セッション・パスワード | `src/lib/auth.ts` / `session.ts` / `password.ts` |
 | Turnstile / SES / 画像 | `src/lib/turnstile.ts` / `ses.ts` / `images.ts` |
 | D1 マイグレーション | `migrations/*.sql` |
@@ -103,4 +109,5 @@ npm run typecheck                        # tsc --noEmit
 npm run dry-run                          # wrangler deploy --dry-run（バンドル確認）
 npm run hash-password -- '<password>' [username] [email]   # 管理ユーザー投入用の INSERT 文を出力
 npm run secrets                          # .env のシークレットを Worker に登録（他の変数は消えない）
+codex exec -s workspace-write -C /opt/app/mahoroba -i docs/design/top-reference.png - < 指示.txt   # デザイン（CSS・画像）を Codex に依頼
 ```

@@ -1,0 +1,305 @@
+// 対応が必要なもの: 購入希望（閲覧）/ 通報 / お問い合わせ（状態と対応メモの更新）
+import { Hono } from 'hono';
+import type { AppEnv } from '../../env';
+import { ADMIN_BASE } from '../../lib/auth';
+import { yen } from '../../lib/market';
+import { nowIso } from '../../lib/util';
+import { Badge, Csrf, Pager, Row, Tabs, dateJst } from '../../views/admin';
+import type { Body, C } from './common';
+import { PER_PAGE, adminPage, back, beforeOf, str } from './common';
+
+export const inbox = new Hono<AppEnv>();
+
+// ============================================================
+// 購入希望（決済導入前の暫定。運営は状況を確認するだけ）
+// ============================================================
+const REQUEST_STATUS: Record<string, string> = { requested: '申込', accepted: '承諾', in_progress: '進行中', delivered: '納品・発送済み', completed: '完了', declined: '辞退', cancelled: 'キャンセル' };
+
+inbox.get('/requests', async (c) => {
+  const status = c.req.query('status') || '';
+  const filtered = status in REQUEST_STATUS;
+  const { results } = await c.env.DB.prepare(
+    `SELECT r.id, r.status, r.message, r.created_at, l.id AS listing_id, l.title, l.price, u.email AS buyer_email, s.name AS seller_name
+       FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id JOIN sellers s ON s.id = r.seller_id
+      WHERE r.id < ? ${filtered ? 'AND r.status = ?' : ''} ORDER BY r.id DESC LIMIT ?`
+  )
+    .bind(...(filtered ? [beforeOf(c), status, PER_PAGE + 1] : [beforeOf(c), PER_PAGE + 1]))
+    .all<{ id: number; status: string; message: string; created_at: string; listing_id: number; title: string; price: number; buyer_email: string; seller_name: string }>();
+  const rows = results.slice(0, PER_PAGE);
+  return adminPage(
+    c,
+    '購入希望',
+    <>
+      <p class="notice notice--info">決済導入前のため、購入希望は正式な注文ではありません。代金の授受は発生しません。</p>
+      <div class="list-tools">
+        <Tabs items={[{ href: '/requests', label: 'すべて', current: !filtered }, ...Object.entries(REQUEST_STATUS).map(([k, label]) => ({ href: `/requests?status=${k}`, label, current: status === k }))]} />
+      </div>
+      <table class="table table--list">
+        <thead>
+          <tr>
+            <th>出品</th>
+            <th>購入希望者</th>
+            <th>出品者</th>
+            <th class="col-num">価格</th>
+            <th>状態</th>
+            <th>申込日</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr>
+              <td class="col-title">
+                <a class="row-title" href={`${ADMIN_BASE}/listings/${r.listing_id}`}>
+                  {r.title}
+                </a>
+                {r.message && <p class="row-excerpt">{r.message.slice(0, 80)}</p>}
+              </td>
+              <td data-label="購入希望者">{r.buyer_email}</td>
+              <td data-label="出品者">{r.seller_name}</td>
+              <td class="col-num" data-label="価格">
+                {yen(r.price)}
+              </td>
+              <td data-label="状態">
+                <Badge kind={r.status}>{REQUEST_STATUS[r.status] || r.status}</Badge>
+              </td>
+              <td data-label="申込日">{dateJst(r.created_at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length === 0 && <p class="empty">購入希望はまだありません（会員機能の公開後に表示されます）。</p>}
+      <Pager nextHref={results.length > PER_PAGE ? `/requests?before=${rows[rows.length - 1].id}${filtered ? `&status=${status}` : ''}` : null} />
+    </>
+  );
+});
+
+// ============================================================
+// 通報・お問い合わせ（同じ形: 一覧 → 詳細で状態と対応メモを更新）
+// ============================================================
+const TICKET_STATUS: Record<string, string> = { open: '未対応', in_progress: '対応中', closed: '対応済み' };
+const TARGET_LABEL: Record<string, string> = { listing: '出品', seller: '出品者', user: '会員', message: 'メッセージ' };
+
+type Report = { id: number; reporter_email: string | null; target_type: string; target_id: number; reason: string; detail: string; status: string; admin_note: string; created_at: string; updated_at: string };
+type Contact = { id: number; name: string; email: string; subject: string; body: string; status: string; admin_note: string; created_at: string; updated_at: string };
+
+const ticketTabs = (base: string, status: string, counts: Record<string, number>) => (
+  <div class="list-tools">
+    <Tabs items={[{ href: base, label: 'すべて', current: !(status in TICKET_STATUS) }, ...Object.entries(TICKET_STATUS).map(([k, label]) => ({ href: `${base}?status=${k}`, label, count: counts[k] || 0, current: status === k }))]} />
+  </div>
+);
+
+/** 状態と対応メモの更新フォーム（通報・お問い合わせ共通） */
+const TicketForm = (c: C, action: string, status: string, note: string) => (
+  <form method="post" action={`${ADMIN_BASE}${action}`} class="form panel">
+    <Csrf token={c.get('session').csrf_token} />
+    <h2 class="panel__title">対応</h2>
+    <Row label="状態">
+      <select name="status">
+        {Object.entries(TICKET_STATUS).map(([k, label]) => (
+          <option value={k} selected={k === status}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </Row>
+    <Row label="対応メモ" hint="運営内の記録です。公開されません。">
+      <textarea name="admin_note" rows={5} maxlength={2000}>
+        {note}
+      </textarea>
+    </Row>
+    <div class="form__actions">
+      <button type="submit" class="btn btn--primary">
+        保存する
+      </button>
+    </div>
+  </form>
+);
+
+// テーブル名はこの 2 つの固定値だけを使う（入力からは決めない）
+const updateTicket = async (c: C, table: 'reports' | 'contacts', id: number) => {
+  const b = (await c.req.parseBody()) as Body;
+  const status = str(b, 'status', 20);
+  await c.env.DB.prepare(`UPDATE ${table} SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?`)
+    .bind(status in TICKET_STATUS ? status : 'open', str(b, 'admin_note', 2000), nowIso(), id)
+    .run();
+};
+const ticketCounts = async (db: D1Database, table: 'reports' | 'contacts') =>
+  Object.fromEntries((await db.prepare(`SELECT status, COUNT(*) AS n FROM ${table} GROUP BY status`).all<{ status: string; n: number }>()).results.map((r) => [r.status, r.n]));
+
+// ---- 通報 ----
+inbox.get('/reports', async (c) => {
+  const status = c.req.query('status') || '';
+  const filtered = status in TICKET_STATUS;
+  const { results } = await c.env.DB.prepare(
+    `SELECT r.*, u.email AS reporter_email FROM reports r LEFT JOIN users u ON u.id = r.reporter_id WHERE r.id < ? ${filtered ? 'AND r.status = ?' : ''} ORDER BY r.id DESC LIMIT ?`
+  )
+    .bind(...(filtered ? [beforeOf(c), status, PER_PAGE + 1] : [beforeOf(c), PER_PAGE + 1]))
+    .all<Report>();
+  const rows = results.slice(0, PER_PAGE);
+  return adminPage(
+    c,
+    '通報',
+    <>
+      {ticketTabs('/reports', status, await ticketCounts(c.env.DB, 'reports'))}
+      <table class="table table--list">
+        <thead>
+          <tr>
+            <th>理由</th>
+            <th>対象</th>
+            <th>通報者</th>
+            <th>状態</th>
+            <th>受付日</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr>
+              <td class="col-title">
+                <a class="row-title" href={`${ADMIN_BASE}/reports/${r.id}`}>
+                  {r.reason || '（理由なし）'}
+                </a>
+                {r.detail && <p class="row-excerpt">{r.detail.slice(0, 80)}</p>}
+              </td>
+              <td data-label="対象">
+                {TARGET_LABEL[r.target_type] || r.target_type} #{r.target_id}
+              </td>
+              <td data-label="通報者">{r.reporter_email || '—'}</td>
+              <td data-label="状態">
+                <Badge kind={r.status}>{TICKET_STATUS[r.status]}</Badge>
+              </td>
+              <td data-label="受付日">{dateJst(r.created_at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length === 0 && <p class="empty">通報はありません。</p>}
+      <Pager nextHref={results.length > PER_PAGE ? `/reports?before=${rows[rows.length - 1].id}${filtered ? `&status=${status}` : ''}` : null} />
+    </>
+  );
+});
+
+inbox.get('/reports/:id{[0-9]+}', async (c) => {
+  const r = await c.env.DB.prepare('SELECT r.*, u.email AS reporter_email FROM reports r LEFT JOIN users u ON u.id = r.reporter_id WHERE r.id = ?').bind(Number(c.req.param('id'))).first<Report>();
+  if (!r) return back(c, '/reports', 'notfound');
+  const targetHref = r.target_type === 'listing' ? `/listings/${r.target_id}` : r.target_type === 'seller' ? `/sellers/${r.target_id}` : null;
+  return adminPage(
+    c,
+    `通報 #${r.id}`,
+    <div class="edit-layout">
+      <div class="edit-layout__main">
+        <section class="panel">
+          <h2 class="panel__title">内容</h2>
+          <dl class="detail">
+            <dt>対象</dt>
+            <dd>
+              {TARGET_LABEL[r.target_type] || r.target_type} #{r.target_id}
+              {targetHref && (
+                <a class="btn btn--outline btn--sm" href={`${ADMIN_BASE}${targetHref}`}>
+                  対象を開く
+                </a>
+              )}
+            </dd>
+            <dt>通報者</dt>
+            <dd>{r.reporter_email || '—'}</dd>
+            <dt>理由</dt>
+            <dd>{r.reason}</dd>
+            <dt>詳細</dt>
+            <dd class="pre">{r.detail}</dd>
+            <dt>受付日</dt>
+            <dd>{dateJst(r.created_at)}</dd>
+          </dl>
+        </section>
+      </div>
+      <aside class="edit-layout__side">{TicketForm(c, `/reports/${r.id}`, r.status, r.admin_note)}</aside>
+    </div>
+  );
+});
+
+inbox.post('/reports/:id{[0-9]+}', async (c) => {
+  const id = Number(c.req.param('id'));
+  await updateTicket(c, 'reports', id);
+  return back(c, `/reports/${id}`, 'saved');
+});
+
+// ---- お問い合わせ ----
+inbox.get('/contacts', async (c) => {
+  const status = c.req.query('status') || '';
+  const filtered = status in TICKET_STATUS;
+  const { results } = await c.env.DB.prepare(`SELECT * FROM contacts WHERE id < ? ${filtered ? 'AND status = ?' : ''} ORDER BY id DESC LIMIT ?`)
+    .bind(...(filtered ? [beforeOf(c), status, PER_PAGE + 1] : [beforeOf(c), PER_PAGE + 1]))
+    .all<Contact>();
+  const rows = results.slice(0, PER_PAGE);
+  return adminPage(
+    c,
+    'お問い合わせ',
+    <>
+      {ticketTabs('/contacts', status, await ticketCounts(c.env.DB, 'contacts'))}
+      <table class="table table--list">
+        <thead>
+          <tr>
+            <th>件名</th>
+            <th>お名前</th>
+            <th>メールアドレス</th>
+            <th>状態</th>
+            <th>受付日</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr>
+              <td class="col-title">
+                <a class="row-title" href={`${ADMIN_BASE}/contacts/${r.id}`}>
+                  {r.subject || '（件名なし）'}
+                </a>
+                <p class="row-excerpt">{r.body.slice(0, 80)}</p>
+              </td>
+              <td data-label="お名前">{r.name}</td>
+              <td data-label="メールアドレス">{r.email}</td>
+              <td data-label="状態">
+                <Badge kind={r.status}>{TICKET_STATUS[r.status]}</Badge>
+              </td>
+              <td data-label="受付日">{dateJst(r.created_at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length === 0 && <p class="empty">お問い合わせはありません（お問い合わせフォームの公開後に表示されます）。</p>}
+      <Pager nextHref={results.length > PER_PAGE ? `/contacts?before=${rows[rows.length - 1].id}${filtered ? `&status=${status}` : ''}` : null} />
+    </>
+  );
+});
+
+inbox.get('/contacts/:id{[0-9]+}', async (c) => {
+  const r = await c.env.DB.prepare('SELECT * FROM contacts WHERE id = ?').bind(Number(c.req.param('id'))).first<Contact>();
+  if (!r) return back(c, '/contacts', 'notfound');
+  return adminPage(
+    c,
+    `お問い合わせ #${r.id}`,
+    <div class="edit-layout">
+      <div class="edit-layout__main">
+        <section class="panel">
+          <h2 class="panel__title">内容</h2>
+          <dl class="detail">
+            <dt>件名</dt>
+            <dd>{r.subject}</dd>
+            <dt>お名前</dt>
+            <dd>{r.name}</dd>
+            <dt>メールアドレス</dt>
+            <dd>{r.email}</dd>
+            <dt>本文</dt>
+            <dd class="pre">{r.body}</dd>
+            <dt>受付日</dt>
+            <dd>{dateJst(r.created_at)}</dd>
+          </dl>
+        </section>
+      </div>
+      <aside class="edit-layout__side">{TicketForm(c, `/contacts/${r.id}`, r.status, r.admin_note)}</aside>
+    </div>
+  );
+});
+
+inbox.post('/contacts/:id{[0-9]+}', async (c) => {
+  const id = Number(c.req.param('id'));
+  await updateTicket(c, 'contacts', id);
+  return back(c, `/contacts/${id}`, 'saved');
+});

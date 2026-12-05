@@ -1,5 +1,4 @@
-// /mahoroba_admin 配下のルート
-import type { Context } from 'hono';
+// /mahoroba_admin 配下のルート（ログイン・ダッシュボード・パスワード・メディア）。各管理機能は src/routes/admin/*.tsx
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { cfg } from '../env';
@@ -10,23 +9,14 @@ import { sendMail, sesConfigured } from '../lib/ses';
 import { createSession, destroySession, loadSession, revokeOtherSessions } from '../lib/session';
 import { verifyTurnstile } from '../lib/turnstile';
 import { clientIp, isValidEmail, nowIso, timingSafeEqual } from '../lib/util';
-import type { ConfigStatus, Flash } from '../views/admin';
-import { DashboardPage, ImagesPage, LoginPage, PasswordPage } from '../views/admin';
-
-type C = Context<AppEnv>;
-
-// 処理後のメッセージはリダイレクト 先の ?m=<キー> で渡す（任意の文字列は表示しない）
-const FLASH: Record<string, Flash> = {
-  pw: { type: 'success', text: 'パスワードを変更しました。' },
-  up: { type: 'success', text: '画像をアップロードしました。' },
-  del: { type: 'success', text: '画像を削除しました。' },
-  mail: { type: 'success', text: 'テストメールを送信しました。' },
-};
-const flashOf = (c: C): Flash | undefined => FLASH[c.req.query('m') || ''];
-
-const render = async (c: C, node: unknown, status: 200 | 400 | 401 = 200) => c.html('<!DOCTYPE html>' + String(await node), status);
-
-const base = (c: C) => ({ siteName: cfg(c.env).siteName, me: c.get('user'), csrf: c.get('session').csrf_token });
+import { Csrf, LoginPage, PostButton, Row, dateJst } from '../views/admin';
+import type { Body, C } from './admin/common';
+import { adminPage, back, str } from './admin/common';
+import { inbox } from './admin/inbox';
+import { listings } from './admin/listings';
+import { sellers } from './admin/sellers';
+import { taxonomy } from './admin/taxonomy';
+import { users } from './admin/users';
 
 export const admin = new Hono<AppEnv>();
 
@@ -43,25 +33,24 @@ admin.use('*', async (c, next) => {
   );
 });
 
-// ---- 未ログインで使うルート ----
-admin.get('/login', async (c) => {
-  if (await loadSession(c)) return c.redirect(`${ADMIN_BASE}/`);
+const loginHtml = async (c: C, error?: string) => {
   const { siteName, turnstileSiteKey } = cfg(c.env);
-  return render(c, <LoginPage siteName={siteName} siteKey={turnstileSiteKey} />);
-});
+  return c.html('<!DOCTYPE html>' + String(await (<LoginPage siteName={siteName} siteKey={turnstileSiteKey} error={error} />)), error ? 401 : 200);
+};
+
+// ---- 未ログインで使うルート ----
+admin.get('/login', async (c) => ((await loadSession(c)) ? c.redirect(`${ADMIN_BASE}/`) : loginHtml(c)));
 
 admin.post('/login', async (c) => {
-  const { siteName, turnstileSiteKey } = cfg(c.env);
-  const fail = (error: string) => render(c, <LoginPage siteName={siteName} siteKey={turnstileSiteKey} error={error} />, 401);
-  if (!sameOrigin(c)) return fail('不正なリクエストです。');
-  const body = await c.req.parseBody();
-  const str = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : '');
+  if (!sameOrigin(c)) return loginHtml(c, '不正なリクエストです。');
+  const body = (await c.req.parseBody()) as Body;
   // Turnstile は必須（未設定なら常に失敗）
-  if (!(await verifyTurnstile(c.env.TURNSTILE_SECRET_KEY, str('cf-turnstile-response'), clientIp(c.req.raw)))) {
-    return fail('BOT 判定に失敗しました。もう一度お試しください。');
+  if (!(await verifyTurnstile(c.env.TURNSTILE_SECRET_KEY, str(body, 'cf-turnstile-response', 4096), clientIp(c.req.raw)))) {
+    return loginHtml(c, 'BOT 判定に失敗しました。もう一度お試しください。');
   }
-  const result = await attemptLogin(c, str('username'), str('password'));
-  if (!result.ok) return fail(result.reason === 'locked' ? 'ログイン試行回数が上限に達しました。15分後にお試しください。' : 'ユーザー名またはパスワードが違います。');
+  const password = typeof body.password === 'string' ? body.password : '';
+  const result = await attemptLogin(c, str(body, 'username', 64), password);
+  if (!result.ok) return loginHtml(c, result.reason === 'locked' ? 'ログイン試行回数が上限に達しました。15分後にお試しください。' : 'ユーザー名またはパスワードが違います。');
   await createSession(c, result.user.id);
   return c.redirect(result.user.must_change_password ? `${ADMIN_BASE}/password` : `${ADMIN_BASE}/`);
 });
@@ -69,9 +58,8 @@ admin.post('/login', async (c) => {
 admin.post('/logout', async (c) => {
   const loaded = await loadSession(c);
   if (loaded) {
-    const body = await c.req.parseBody();
-    const token = typeof body._csrf === 'string' ? body._csrf : '';
-    if (!sameOrigin(c) || !timingSafeEqual(token, loaded.session.csrf_token)) return c.text('不正なリクエストです。', 403);
+    const body = (await c.req.parseBody()) as Body;
+    if (!sameOrigin(c) || !timingSafeEqual(str(body, '_csrf', 128), loaded.session.csrf_token)) return c.text('不正なリクエストです。', 403);
   }
   await destroySession(c);
   return c.redirect(`${ADMIN_BASE}/login`);
@@ -80,74 +68,207 @@ admin.post('/logout', async (c) => {
 // ---- 以下は要ログイン。更新系は CSRF 検証 ----
 admin.use('*', requireAuth, requireCsrf);
 
-const statusOf = (c: C): ConfigStatus => {
+admin.route('/listings', listings);
+admin.route('/sellers', sellers);
+admin.route('/users', users);
+admin.route('/', taxonomy);
+admin.route('/', inbox);
+
+// ---- ダッシュボード ----
+const dashboard = async (c: C, errors?: string[]) => {
   const e = c.env;
   const conf = cfg(e);
-  return [
-    { label: 'TURNSTILE_SITE_KEY', ok: !!e.TURNSTILE_SITE_KEY },
-    { label: 'TURNSTILE_SECRET_KEY', ok: !!e.TURNSTILE_SECRET_KEY },
-    { label: 'AWS_SES_ACCESS_KEY_ID / AWS_SES_SECRET_ACCESS_KEY', ok: sesConfigured(e) },
-    { label: 'AWS_SES_REGION', ok: !!e.AWS_SES_REGION, note: `使用値: ${conf.sesRegion}` },
-    { label: 'MAIL_FROM', ok: !!e.MAIL_FROM, note: `使用値: ${conf.mailFrom}` },
-    { label: 'SITE_URL', ok: !!e.SITE_URL, note: `使用値: ${conf.siteUrl}` },
-    { label: 'IMAGE_BASE_URL', ok: !!e.IMAGE_BASE_URL, note: `使用値: ${conf.imageBaseUrl}` },
+  const n = await e.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM listings WHERE status = 'pending')   AS pending,
+            (SELECT COUNT(*) FROM listings WHERE status = 'published') AS published,
+            (SELECT COUNT(*) FROM listings WHERE is_demo = 1)          AS demo,
+            (SELECT COUNT(*) FROM sellers)                             AS sellers,
+            (SELECT COUNT(*) FROM users)                               AS users,
+            (SELECT COUNT(*) FROM purchase_requests WHERE status = 'requested') AS requests,
+            (SELECT COUNT(*) FROM reports  WHERE status = 'open')      AS reports,
+            (SELECT COUNT(*) FROM contacts WHERE status = 'open')      AS contacts`
+  ).first<Record<string, number>>();
+  const stats = [
+    { label: '審査待ちの出品', value: n?.pending ?? 0, href: '/listings?status=pending', alert: true },
+    { label: '公開中の出品', value: n?.published ?? 0, href: '/listings?status=published' },
+    { label: '出品者', value: n?.sellers ?? 0, href: '/sellers' },
+    { label: '会員', value: n?.users ?? 0, href: '/users' },
+    { label: '新しい購入希望', value: n?.requests ?? 0, href: '/requests?status=requested' },
+    { label: '未対応の通報', value: n?.reports ?? 0, href: '/reports', alert: true },
+    { label: '未対応のお問い合わせ', value: n?.contacts ?? 0, href: '/contacts', alert: true },
   ];
+  const status = [
+    { label: 'TURNSTILE_SITE_KEY', ok: !!e.TURNSTILE_SITE_KEY, note: '' },
+    { label: 'TURNSTILE_SECRET_KEY', ok: !!e.TURNSTILE_SECRET_KEY, note: '' },
+    { label: 'AWS_SES_ACCESS_KEY_ID / AWS_SES_SECRET_ACCESS_KEY', ok: sesConfigured(e), note: '' },
+    { label: 'AWS_SES_REGION', ok: !!e.AWS_SES_REGION, note: conf.sesRegion },
+    { label: 'MAIL_FROM', ok: !!e.MAIL_FROM, note: conf.mailFrom },
+    { label: 'SITE_URL', ok: !!e.SITE_URL, note: conf.siteUrl },
+    { label: 'IMAGE_BASE_URL', ok: !!e.IMAGE_BASE_URL, note: conf.imageBaseUrl },
+    { label: 'SITE_INDEXABLE（検索エンジンへの掲載）', ok: conf.indexable, note: conf.indexable ? '掲載を許可' : '掲載しない（公開前）' },
+  ];
+  return adminPage(
+    c,
+    'ダッシュボード',
+    <>
+      <div class="stat-grid">
+        {stats.map((s) => (
+          <a class={`stat${s.alert && s.value > 0 ? ' stat--alert' : ''}`} href={`${ADMIN_BASE}${s.href}`}>
+            <span class="stat__value">{s.value}</span>
+            <span class="stat__label">{s.label}</span>
+          </a>
+        ))}
+      </div>
+      {(n?.demo ?? 0) > 0 && <p class="notice notice--info">サンプルの出品が {n?.demo} 件あります。公開開始前に「出品一覧」から削除してください。</p>}
+      <section class="panel">
+        <h2 class="panel__title">設定状況</h2>
+        <table class="table">
+          <tbody>
+            {status.map((s) => (
+              <tr>
+                <th>{s.label}</th>
+                <td>{s.ok ? <span class="badge badge--ok">設定済み</span> : s.note ? <span class="badge badge--muted">既定値</span> : <span class="badge badge--ng">未設定</span>}</td>
+                <td>{s.note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <section class="panel">
+        <h2 class="panel__title">テストメール送信（SES）</h2>
+        <form method="post" action={`${ADMIN_BASE}/mail-test`} class="inline-fields">
+          <Csrf token={c.get('session').csrf_token} />
+          <input type="email" name="to" placeholder="宛先メールアドレス" value={c.get('user').email} maxlength={254} required />
+          <button type="submit" class="btn btn--primary">
+            送信
+          </button>
+        </form>
+      </section>
+    </>,
+    { errors, status: errors ? 400 : 200 }
+  );
 };
 
-admin.get('/', (c) => render(c, <DashboardPage {...base(c)} flash={flashOf(c)} status={statusOf(c)} />));
+admin.get('/', (c) => dashboard(c));
 
 admin.post('/mail-test', async (c) => {
-  const body = await c.req.parseBody();
-  const to = typeof body.to === 'string' ? body.to.trim() : '';
+  const to = str((await c.req.parseBody()) as Body, 'to', 254);
   const { siteName } = cfg(c.env);
   const result = isValidEmail(to)
     ? await sendMail(c.env, { to: [to], subject: `【${siteName}】テストメール`, text: `${siteName} 管理画面からのテストメールです。\n送信日時: ${nowIso()}\n` })
     : { ok: false, error: 'メールアドレスの形式が正しくありません' };
-  if (result.ok) return c.redirect(`${ADMIN_BASE}/?m=mail`);
-  return render(c, <DashboardPage {...base(c)} errors={[`送信に失敗しました: ${result.error}`]} status={statusOf(c)} />, 400);
+  return result.ok ? back(c, '/', 'mail') : dashboard(c, [`送信に失敗しました: ${result.error}`]);
 });
 
-admin.get('/password', (c) => render(c, <PasswordPage {...base(c)} force={!!c.get('user').must_change_password} />));
+// ---- パスワード変更 ----
+const passwordPage = (c: C, errors?: string[]) =>
+  adminPage(
+    c,
+    'パスワード変更',
+    <>
+      {!!c.get('user').must_change_password && <p class="notice notice--error">初回ログインのため、パスワードを変更してください。</p>}
+      <form method="post" action={`${ADMIN_BASE}/password`} class="form panel">
+        <Csrf token={c.get('session').csrf_token} />
+        <Row label="現在のパスワード" required>
+          <input type="password" name="current_password" autocomplete="current-password" maxlength={128} required />
+        </Row>
+        <Row label="新しいパスワード" required hint="12文字以上・英大文字／英小文字／数字／記号をすべて含む・8種類以上の文字。ユーザー名、推測しやすい語、同じ文字の3連続、連番やキーボード並びは使えません。">
+          <input type="password" name="new_password" autocomplete="new-password" minlength={12} maxlength={128} required />
+        </Row>
+        <Row label="新しいパスワード（確認）" required>
+          <input type="password" name="new_password2" autocomplete="new-password" minlength={12} maxlength={128} required />
+        </Row>
+        <div class="form__actions">
+          <button type="submit" class="btn btn--primary">
+            変更する
+          </button>
+        </div>
+      </form>
+    </>,
+    { errors, status: errors ? 400 : 200 }
+  );
+
+admin.get('/password', (c) => passwordPage(c));
 
 admin.post('/password', async (c) => {
-  const body = await c.req.parseBody();
-  const str = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : '');
+  const body = (await c.req.parseBody()) as Body;
+  const raw = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : '');
   const me = c.get('user');
-  const session = c.get('session');
-  const np = str('new_password');
+  const np = raw('new_password');
   const errors: string[] = [];
   const row = await c.env.DB.prepare('SELECT password_hash FROM admin_users WHERE id = ?').bind(me.id).first<{ password_hash: string }>();
-  if (!row || !(await verifyPassword(str('current_password').slice(0, 128), row.password_hash))) errors.push('現在のパスワードが違います');
-  if (np !== str('new_password2')) errors.push('新しいパスワードが一致しません');
+  if (!row || !(await verifyPassword(raw('current_password').slice(0, 128), row.password_hash))) errors.push('現在のパスワードが違います');
+  if (np !== raw('new_password2')) errors.push('新しいパスワードが一致しません');
   errors.push(...validatePasswordPolicy(np, me.username));
   if (row && np.length <= 128 && (await verifyPassword(np, row.password_hash))) errors.push('現在と同じパスワードは使用できません');
-  if (errors.length) return render(c, <PasswordPage {...base(c)} errors={errors} force={!!me.must_change_password} />, 400);
+  if (errors.length) return passwordPage(c, errors);
 
   const now = nowIso();
   await c.env.DB.prepare('UPDATE admin_users SET password_hash = ?, must_change_password = 0, password_changed_at = ?, updated_at = ? WHERE id = ?')
     .bind(await hashPassword(np), now, now, me.id)
     .run();
-  await revokeOtherSessions(c.env.DB, me.id, session.id);
-  return c.redirect(`${ADMIN_BASE}/?m=pw`);
+  await revokeOtherSessions(c.env.DB, me.id, c.get('session').id);
+  return back(c, '/', 'pw');
 });
 
+// ---- メディア（画像） ----
 const imagesPage = async (c: C, errors?: string[]) => {
   const before = Number(c.req.query('before')) || undefined;
   const { rows, nextBefore } = await listImages(c.env.DB, before);
-  return render(c, <ImagesPage {...base(c)} flash={flashOf(c)} errors={errors} rows={rows} nextBefore={nextBefore} imageBaseUrl={cfg(c.env).imageBaseUrl} />, errors ? 400 : 200);
+  const base = cfg(c.env).imageBaseUrl;
+  const csrf = c.get('session').csrf_token;
+  return adminPage(
+    c,
+    'メディア',
+    <>
+      <form method="post" action={`${ADMIN_BASE}/images`} enctype="multipart/form-data" class="panel inline-fields">
+        <Csrf token={csrf} />
+        <input type="file" name="file" accept="image/jpeg,image/png,image/gif,image/webp" required />
+        <button type="submit" class="btn btn--primary">
+          アップロード
+        </button>
+        <p class="hint">JPEG / PNG / GIF / WebP・10MB まで。{base} から配信されます。</p>
+      </form>
+      <ul class="media-grid">
+        {rows.map((r) => {
+          const url = `${base}/${r.key}`;
+          return (
+            <li class="media">
+              <a href={url} target="_blank" rel="noopener">
+                <img src={url} alt={r.original_name} loading="lazy" />
+              </a>
+              <input type="text" value={url} readonly aria-label="画像の URL" />
+              <small>
+                {r.original_name}（{Math.ceil(r.size / 1024)} KB・{dateJst(r.created_at)}）
+              </small>
+              <PostButton action={`/images/${r.id}/delete`} csrf={csrf} label="削除" kind="danger" confirm="この画像を削除します。使用中の出品では表示されなくなります。よろしいですか？" />
+            </li>
+          );
+        })}
+      </ul>
+      {rows.length === 0 && <p class="empty">画像はまだありません。</p>}
+      {nextBefore && (
+        <p class="pager">
+          <a class="btn btn--outline btn--sm" href={`${ADMIN_BASE}/images?before=${nextBefore}`}>
+            次のページ
+          </a>
+        </p>
+      )}
+    </>,
+    { errors, status: errors ? 400 : 200 }
+  );
 };
 
 admin.get('/images', (c) => imagesPage(c));
 
 admin.post('/images', async (c) => {
-  const body = await c.req.parseBody();
-  const file = body.file;
+  const file = ((await c.req.parseBody()) as Body).file;
   if (!(file instanceof File)) return imagesPage(c, ['ファイルを選択してください']);
   const result = await saveImage(c.env, file, c.get('user').id);
-  return result.ok ? c.redirect(`${ADMIN_BASE}/images?m=up`) : imagesPage(c, [result.error]);
+  return result.ok ? back(c, '/images', 'up') : imagesPage(c, [result.error]);
 });
 
 admin.post('/images/:id{[0-9]+}/delete', async (c) => {
   await deleteImage(c.env, Number(c.req.param('id')));
-  return c.redirect(`${ADMIN_BASE}/images?m=del`);
+  return back(c, '/images', 'deleted');
 });
