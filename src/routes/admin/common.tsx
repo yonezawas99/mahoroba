@@ -28,10 +28,11 @@ async function navCounts(db: D1Database): Promise<NavCounts> {
     .prepare(
       `SELECT (SELECT COUNT(*) FROM listings WHERE status = 'pending') AS pending,
               (SELECT COUNT(*) FROM reports  WHERE status = 'open')    AS reports,
-              (SELECT COUNT(*) FROM contacts WHERE status = 'open')    AS contacts`
+              (SELECT COUNT(*) FROM contacts WHERE status = 'open')    AS contacts,
+              (SELECT COUNT(*) FROM purchase_requests WHERE status = 'requested') AS requests`
     )
     .first<NavCounts>();
-  return row ?? { pending: 0, reports: 0, contacts: 0 };
+  return row ?? { pending: 0, reports: 0, contacts: 0, requests: 0 };
 }
 
 export type PageOpts = { errors?: string[]; status?: 200 | 400 | 404; action?: { href: string; label: string } };

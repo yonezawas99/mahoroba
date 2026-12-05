@@ -1,8 +1,8 @@
-// 対応が必要なもの: 購入希望（閲覧）/ 通報 / お問い合わせ（状態と対応メモの更新）
+// 対応が必要なもの: 購入希望（状態と対応メモの更新）/ 通報 / お問い合わせ（状態と対応メモの更新）
 import { Hono } from 'hono';
 import type { AppEnv } from '../../env';
 import { ADMIN_BASE } from '../../lib/auth';
-import { yen } from '../../lib/market';
+import { REQUEST_STATUS, yen } from '../../lib/market';
 import { nowIso } from '../../lib/util';
 import { Badge, Csrf, Pager, Row, Tabs, dateJst } from '../../views/admin';
 import type { Body, C } from './common';
@@ -11,28 +11,32 @@ import { PER_PAGE, adminPage, back, beforeOf, str } from './common';
 export const inbox = new Hono<AppEnv>();
 
 // ============================================================
-// 購入希望（決済導入前の暫定。運営は状況を確認するだけ）
+// 購入希望（決済導入前の暫定。運営代行の出品者の分は運営が対応する）
 // ============================================================
-const REQUEST_STATUS: Record<string, string> = { requested: '申込', accepted: '承諾', in_progress: '進行中', delivered: '納品・発送済み', completed: '完了', declined: '辞退', cancelled: 'キャンセル' };
+type RequestRow = { id: number; status: string; message: string; created_at: string; listing_id: number; title: string; price: number; buyer_email: string; buyer_name: string; seller_name: string; is_managed: number };
 
 inbox.get('/requests', async (c) => {
   const status = c.req.query('status') || '';
   const filtered = status in REQUEST_STATUS;
-  const { results } = await c.env.DB.prepare(
-    `SELECT r.id, r.status, r.message, r.created_at, l.id AS listing_id, l.title, l.price, u.email AS buyer_email, s.name AS seller_name
-       FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id JOIN sellers s ON s.id = r.seller_id
-      WHERE r.id < ? ${filtered ? 'AND r.status = ?' : ''} ORDER BY r.id DESC LIMIT ?`
-  )
-    .bind(...(filtered ? [beforeOf(c), status, PER_PAGE + 1] : [beforeOf(c), PER_PAGE + 1]))
-    .all<{ id: number; status: string; message: string; created_at: string; listing_id: number; title: string; price: number; buyer_email: string; seller_name: string }>();
+  const [{ results }, counts] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT r.id, r.status, r.message, r.created_at, l.id AS listing_id, l.title, l.price, u.email AS buyer_email, u.display_name AS buyer_name, s.name AS seller_name, s.is_managed
+         FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id JOIN sellers s ON s.id = r.seller_id
+        WHERE r.id < ? ${filtered ? 'AND r.status = ?' : ''} ORDER BY r.id DESC LIMIT ?`
+    )
+      .bind(...(filtered ? [beforeOf(c), status, PER_PAGE + 1] : [beforeOf(c), PER_PAGE + 1]))
+      .all<RequestRow>(),
+    c.env.DB.prepare('SELECT status, COUNT(*) AS n FROM purchase_requests GROUP BY status').all<{ status: string; n: number }>(),
+  ]);
+  const n = Object.fromEntries(counts.results.map((r) => [r.status, r.n]));
   const rows = results.slice(0, PER_PAGE);
   return adminPage(
     c,
     '購入希望',
     <>
-      <p class="notice notice--info">決済導入前のため、購入希望は正式な注文ではありません。代金の授受は発生しません。</p>
+      <p class="notice notice--info">決済導入前のため、購入希望は正式な注文ではありません。運営代行の出品者への購入希望は、運営が購入希望者にメールで連絡し、状態を更新します。</p>
       <div class="list-tools">
-        <Tabs items={[{ href: '/requests', label: 'すべて', current: !filtered }, ...Object.entries(REQUEST_STATUS).map(([k, label]) => ({ href: `/requests?status=${k}`, label, current: status === k }))]} />
+        <Tabs items={[{ href: '/requests', label: 'すべて', current: !filtered }, ...Object.entries(REQUEST_STATUS).map(([k, label]) => ({ href: `/requests?status=${k}`, label, count: n[k] || 0, current: status === k }))]} />
       </div>
       <table class="table table--list">
         <thead>
@@ -49,13 +53,16 @@ inbox.get('/requests', async (c) => {
           {rows.map((r) => (
             <tr>
               <td class="col-title">
-                <a class="row-title" href={`${ADMIN_BASE}/listings/${r.listing_id}`}>
+                <a class="row-title" href={`${ADMIN_BASE}/requests/${r.id}`}>
                   {r.title}
                 </a>
                 {r.message && <p class="row-excerpt">{r.message.slice(0, 80)}</p>}
               </td>
-              <td data-label="購入希望者">{r.buyer_email}</td>
-              <td data-label="出品者">{r.seller_name}</td>
+              <td data-label="購入希望者">{r.buyer_name || r.buyer_email}</td>
+              <td data-label="出品者">
+                {r.seller_name}
+                {!!r.is_managed && <Badge kind="managed">運営代行</Badge>}
+              </td>
               <td class="col-num" data-label="価格">
                 {yen(r.price)}
               </td>
@@ -67,10 +74,94 @@ inbox.get('/requests', async (c) => {
           ))}
         </tbody>
       </table>
-      {rows.length === 0 && <p class="empty">購入希望はまだありません（会員機能の公開後に表示されます）。</p>}
+      {rows.length === 0 && <p class="empty">購入希望はまだありません。</p>}
       <Pager nextHref={results.length > PER_PAGE ? `/requests?before=${rows[rows.length - 1].id}${filtered ? `&status=${status}` : ''}` : null} />
     </>
   );
+});
+
+const findRequest = (db: D1Database, id: number) =>
+  db
+    .prepare(
+      `SELECT r.id, r.status, r.message, r.admin_note, r.created_at, r.updated_at, l.id AS listing_id, l.title, l.price, u.email AS buyer_email, u.display_name AS buyer_name, s.id AS seller_id, s.name AS seller_name, s.is_managed
+         FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id JOIN sellers s ON s.id = r.seller_id WHERE r.id = ?`
+    )
+    .bind(id)
+    .first<RequestRow & { admin_note: string; updated_at: string; seller_id: number }>();
+
+inbox.get('/requests/:id{[0-9]+}', async (c) => {
+  const r = await findRequest(c.env.DB, Number(c.req.param('id')));
+  if (!r) return back(c, '/requests', 'notfound');
+  const subject = encodeURIComponent(`【まほろば】「${r.title}」の購入希望について`);
+  return adminPage(
+    c,
+    `購入希望 #${r.id}`,
+    <div class="edit-layout">
+      <div class="edit-layout__main">
+        <section class="panel">
+          <h2 class="panel__title">内容</h2>
+          <dl class="detail">
+            <dt>出品</dt>
+            <dd>
+              <a href={`${ADMIN_BASE}/listings/${r.listing_id}`}>{r.title}</a>（{yen(r.price)}）
+            </dd>
+            <dt>出品者</dt>
+            <dd>
+              <a href={`${ADMIN_BASE}/sellers/${r.seller_id}`}>{r.seller_name}</a>
+              {!!r.is_managed && <Badge kind="managed">運営代行</Badge>}
+            </dd>
+            <dt>購入希望者</dt>
+            <dd>
+              {r.buyer_name}（{r.buyer_email}）
+              <a class="btn btn--outline btn--sm" href={`mailto:${r.buyer_email}?subject=${subject}`}>
+                メールで連絡する
+              </a>
+            </dd>
+            <dt>伝えられた内容</dt>
+            <dd class="pre">{r.message || '（なし）'}</dd>
+            <dt>申込日時</dt>
+            <dd>{dateJst(r.created_at)}</dd>
+            <dt>更新日時</dt>
+            <dd>{dateJst(r.updated_at)}</dd>
+          </dl>
+        </section>
+      </div>
+      <aside class="edit-layout__side">
+        <form method="post" action={`${ADMIN_BASE}/requests/${r.id}`} class="form panel">
+          <Csrf token={c.get('session').csrf_token} />
+          <h2 class="panel__title">対応</h2>
+          <Row label="状態" hint="購入希望者のマイページに表示されます。">
+            <select name="status">
+              {Object.entries(REQUEST_STATUS).map(([k, label]) => (
+                <option value={k} selected={k === r.status}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <Row label="対応メモ" hint="運営内の記録です。公開されません。">
+            <textarea name="admin_note" rows={6} maxlength={2000}>
+              {r.admin_note}
+            </textarea>
+          </Row>
+          <div class="form__actions">
+            <button type="submit" class="btn btn--primary btn--block">
+              保存する
+            </button>
+          </div>
+        </form>
+      </aside>
+    </div>
+  );
+});
+
+inbox.post('/requests/:id{[0-9]+}', async (c) => {
+  const id = Number(c.req.param('id'));
+  const b = (await c.req.parseBody()) as Body;
+  const status = str(b, 'status', 20);
+  if (!(status in REQUEST_STATUS)) return back(c, `/requests/${id}`, 'notfound');
+  await c.env.DB.prepare('UPDATE purchase_requests SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?').bind(status, str(b, 'admin_note', 2000), nowIso(), id).run();
+  return back(c, `/requests/${id}`, 'saved');
 });
 
 // ============================================================

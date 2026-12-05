@@ -3,7 +3,7 @@
 import type { Child, FC } from 'hono/jsx';
 import type { Cfg } from '../../env';
 import type { CardListing, TopCategory, TopSeller, TopWish } from '../../lib/market';
-import { imageUrl, TYPE_LABEL, yen } from '../../lib/market';
+import { imageUrl, themeOf, TYPE_LABEL, yen } from '../../lib/market';
 
 /** アイコン。public/assets/img/icons.svg の symbol を参照する */
 export const Icon: FC<{ name: string; class?: string }> = ({ name, class: cls }) => (
@@ -108,6 +108,7 @@ const FOOTER_COLUMNS = [
       { href: '/categories/stone', label: '天然石・パワーストーン' },
       { href: '/categories/charm', label: 'お守り・開運グッズ' },
       { href: '/wishes', label: '願いから探す' },
+      { href: '/sellers', label: '出品者一覧' },
     ],
   },
   {
@@ -153,22 +154,26 @@ export const Footer: FC = () => (
         </nav>
       ))}
     </div>
-    <p class="footer__legal container">Copyright © MAHOROBA</p>
+    <p class="footer__legal container">© meld</p>
   </footer>
 );
 
-/** お気に入りボタン（会員機能の実装まではログイン画面への導線） */
-export const FavoriteButton: FC<{ listingId: number }> = ({ listingId }) => (
-  <a class="fav" href={`/login?next=${encodeURIComponent(`/items/${listingId}`)}`} aria-label="お気に入りに追加">
-    <Icon name="heart" />
-  </a>
+/** お気に入りボタン。ページをキャッシュできるよう状態は持たせず、押したときにサーバーで追加 / 解除する */
+export const FavoriteButton: FC<{ listingId: number; active?: boolean; label?: boolean }> = ({ listingId, active, label }) => (
+  <form class={`fav-form${label ? ' fav-form--label' : ''}`} method="post" action="/favorites/toggle">
+    <input type="hidden" name="listing_id" value={listingId} />
+    <button class={`fav${active ? ' is-active' : ''}`} type="submit" aria-label={active ? 'お気に入りから外す' : 'お気に入りに追加'}>
+      <Icon name="heart" />
+      {label && <span>{active ? 'お気に入り済み' : 'お気に入りに追加'}</span>}
+    </button>
+  </form>
 );
 
-export const ProductCard: FC<{ conf: Cfg; item: CardListing; compact?: boolean }> = ({ conf, item, compact }) => {
+export const ProductCard: FC<{ conf: Cfg; item: CardListing; compact?: boolean; favorite?: boolean }> = ({ conf, item, compact, favorite }) => {
   const img = imageUrl(conf, item.image_key);
   const avatar = imageUrl(conf, item.seller_avatar_key);
   return (
-    <article class={`product-card${compact ? ' product-card--compact' : ''}`}>
+    <article class={`product-card theme-${themeOf(item.seller_theme)}${compact ? ' product-card--compact' : ''}`}>
       <a class="product-card__link" href={`/items/${item.id}`}>
         <div class="product-card__media">
           {img ? <img src={img} alt="" loading="lazy" width={600} height={600} /> : <span class="product-card__noimage" />}
@@ -185,15 +190,15 @@ export const ProductCard: FC<{ conf: Cfg; item: CardListing; compact?: boolean }
           </p>
         </div>
       </a>
-      <FavoriteButton listingId={item.id} />
+      <FavoriteButton listingId={item.id} active={favorite} />
     </article>
   );
 };
 
-export const SellerCard: FC<{ conf: Cfg; seller: TopSeller }> = ({ conf, seller }) => {
+export const SellerCard: FC<{ conf: Cfg; seller: TopSeller & { listing_count?: number } }> = ({ conf, seller }) => {
   const avatar = imageUrl(conf, seller.avatar_key);
   return (
-    <a class="seller-card" href={`/sellers/${seller.id}`}>
+    <a class={`seller-card theme-${themeOf(seller.theme)}`} href={`/sellers/${seller.id}`}>
       {avatar ? <img class="seller-card__avatar" src={avatar} alt="" loading="lazy" width={160} height={160} /> : <span class="seller-card__avatar" />}
       <div class="seller-card__head">
         <h3 class="seller-card__name">
@@ -203,6 +208,7 @@ export const SellerCard: FC<{ conf: Cfg; seller: TopSeller }> = ({ conf, seller 
         {seller.specialty && <span class="badge badge--specialty">{seller.specialty}</span>}
       </div>
       <p class="seller-card__bio">{seller.bio}</p>
+      {seller.listing_count !== undefined && <p class="seller-card__count">出品 {seller.listing_count} 件</p>}
     </a>
   );
 };
@@ -251,7 +257,7 @@ export const SectionHeading: FC<{ title: string; lead?: string; variant?: 'cente
   </div>
 );
 
-export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; path: string; children?: Child }> = ({ conf, title, description, path, children }) => {
+export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; path: string; noindex?: boolean; turnstile?: boolean; children?: Child }> = ({ conf, title, description, path, noindex, turnstile, children }) => {
   const fullTitle = title ? `${title} | ${conf.siteName}` : `${conf.siteName} | あなたの願いが、見つかる場所。`;
   const desc = description || '占い・祈祷・天然石・お守りなど、心に寄り添うスピリチュアルのマーケットプレイス「まほろば」。';
   return (
@@ -261,7 +267,7 @@ export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; p
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <title>{fullTitle}</title>
         <meta name="description" content={desc} />
-        {!conf.indexable && <meta name="robots" content="noindex, nofollow" />}
+        {(!conf.indexable || noindex) && <meta name="robots" content="noindex, nofollow" />}
         <link rel="canonical" href={`${conf.siteUrl}${path}`} />
         <meta property="og:title" content={fullTitle} />
         <meta property="og:description" content={desc} />
@@ -273,6 +279,7 @@ export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; p
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Shippori+Mincho:wght@500;600;700&family=Zen+Maru+Gothic:wght@500;700&display=swap" />
         <link rel="stylesheet" href="/assets/site.css" />
+        {turnstile && <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>}
       </head>
       <body>
         <a class="skip-link" href="#main">本文へ移動</a>
@@ -284,3 +291,27 @@ export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; p
     </html>
   );
 };
+
+export const Breadcrumbs: FC<{ items: { href?: string; label: string }[] }> = ({ items }) => (
+  <nav class="breadcrumbs container" aria-label="パンくずリスト">
+    <ol>
+      <li>
+        <a href="/">ホーム</a>
+      </li>
+      {items.map((i) => (
+        <li>{i.href ? <a href={i.href}>{i.label}</a> : <span aria-current="page">{i.label}</span>}</li>
+      ))}
+    </ol>
+  </nav>
+);
+
+/** 下層ページの見出し帯 */
+export const PageHead: FC<{ title: string; lead?: string }> = ({ title, lead }) => (
+  <header class="page-head container">
+    <h1 class="page-head__title">{title}</h1>
+    {lead && <p class="page-head__lead">{lead}</p>}
+  </header>
+);
+
+/** 決済が無いことの注記（購入希望のボタン・フォームの近くに必ず置く） */
+export const NoPaymentNote: FC = () => <p class="note note--payment">現在は先行公開中のため、購入希望は購入の意思を伝える仮のお申し込みです。お支払いは発生しません。</p>;

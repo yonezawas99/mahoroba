@@ -5,7 +5,7 @@ import type { AdminUser } from '../env';
 import { ADMIN_BASE } from '../lib/auth';
 
 export type Flash = { type: 'success' | 'error'; text: string };
-export type NavCounts = { pending: number; reports: number; contacts: number };
+export type NavCounts = { pending: number; reports: number; contacts: number; requests: number };
 
 const Icon: FC<{ name: string }> = ({ name }) => (
   <svg class="icon" aria-hidden="true" focusable="false">
@@ -95,11 +95,20 @@ const navItems = (n: NavCounts): NavItem[] => [
       { href: '/wishes', label: '願い' },
     ],
   },
-  { href: '/requests', label: '購入希望', icon: 'a-inbox' },
+  { href: '/requests', label: '購入希望', icon: 'a-inbox', badge: n.requests },
   { href: '/reports', label: '通報', icon: 'a-flag', badge: n.reports },
   { href: '/contacts', label: 'お問い合わせ', icon: 'a-mail', badge: n.contacts },
   { href: '/images', label: 'メディア', icon: 'a-image' },
-  { href: '/password', label: 'パスワード変更', icon: 'a-lock' },
+  { href: '/wants', label: '要望', icon: 'a-note' },
+  {
+    href: '/settings',
+    label: '設定',
+    icon: 'a-settings',
+    children: [
+      { href: '/settings', label: '設定状況・テストメール' },
+      { href: '/password', label: 'パスワード変更' },
+    ],
+  },
 ];
 
 export type LayoutProps = {

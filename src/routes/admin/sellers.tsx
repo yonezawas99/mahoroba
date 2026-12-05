@@ -3,15 +3,15 @@ import { Hono } from 'hono';
 import type { AppEnv } from '../../env';
 import { cfg } from '../../env';
 import { ADMIN_BASE } from '../../lib/auth';
-import { imageUrl } from '../../lib/market';
+import { imageUrl, THEMES, themeOf } from '../../lib/market';
 import { nowIso } from '../../lib/util';
-import { Badge, Csrf, Pager, PostButton, Row, SearchForm, Thumb, dateJst } from '../../views/admin';
+import { Badge, Csrf, Pager, PostButton, Row, SearchForm, Tabs, Thumb, dateJst } from '../../views/admin';
 import type { Body, C } from './common';
 import { PER_PAGE, adminPage, back, beforeOf, flag, int, likeEscape, str, uploadIfAny } from './common';
 
 export const sellers = new Hono<AppEnv>();
 
-type Seller = { id: number; user_id: number | null; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null; status: 'active' | 'suspended'; is_featured: number; featured_order: number; is_demo: number; created_at: string };
+type Seller = { id: number; user_id: number | null; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null; status: 'active' | 'suspended'; is_featured: number; featured_order: number; is_demo: number; is_managed: number; theme: string; created_at: string };
 
 sellers.get('/', async (c) => {
   const q = (c.req.query('q') || '').trim().slice(0, 80);
@@ -21,6 +21,8 @@ sellers.get('/', async (c) => {
     where.push("s.name LIKE ? ESCAPE '\\'");
     binds.push(`%${likeEscape(q)}%`);
   }
+  const kind = c.req.query('kind') === 'managed' ? 'managed' : c.req.query('kind') === 'member' ? 'member' : '';
+  if (kind) where.push(kind === 'managed' ? 's.is_managed = 1' : 's.is_managed = 0');
   const { results } = await c.env.DB.prepare(
     `SELECT s.*, u.email AS user_email, (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id) AS listing_count
        FROM sellers s LEFT JOIN users u ON u.id = s.user_id WHERE ${where.join(' AND ')} ORDER BY s.id DESC LIMIT ?`
@@ -35,7 +37,14 @@ sellers.get('/', async (c) => {
     '出品者',
     <>
       <div class="list-tools">
-        <SearchForm action="/sellers" q={q} placeholder="出品者名で検索" />
+        <Tabs
+          items={[
+            { href: '/sellers', label: 'すべて', current: !kind },
+            { href: '/sellers?kind=managed', label: '運営代行', current: kind === 'managed' },
+            { href: '/sellers?kind=member', label: '会員の出品者', current: kind === 'member' },
+          ]}
+        />
+        <SearchForm action="/sellers" q={q} placeholder="出品者名で検索" hidden={kind ? { kind } : undefined} />
       </div>
       <table class="table table--list">
         <thead>
@@ -60,9 +69,10 @@ sellers.get('/', async (c) => {
                   {r.name}
                 </a>
                 {!!r.is_featured && <Badge kind="featured">注目</Badge>}
-                {!!r.is_demo && <Badge kind="muted">サンプル</Badge>}
+                {!!r.is_managed && <Badge kind="managed">運営代行</Badge>}
                 <div class="row-actions">
                   <a href={`${ADMIN_BASE}/sellers/${r.id}`}>編集</a>
+                  <a href={`${ADMIN_BASE}/listings?seller=${r.id}`}>出品を見る</a>
                   <a href={`/sellers/${r.id}`} target="_blank" rel="noopener">
                     表示
                   </a>
@@ -70,7 +80,7 @@ sellers.get('/', async (c) => {
                 </div>
               </td>
               <td data-label="専門分野">{r.specialty}</td>
-              <td data-label="会員">{r.user_email || '（運営が作成）'}</td>
+              <td data-label="会員">{r.user_email || '—'}</td>
               <td class="col-num" data-label="出品数">
                 {r.listing_count}
               </td>
@@ -83,14 +93,14 @@ sellers.get('/', async (c) => {
         </tbody>
       </table>
       {rows.length === 0 && <p class="empty">該当する出品者はいません。</p>}
-      <Pager nextHref={results.length > PER_PAGE ? `/sellers?before=${rows[rows.length - 1].id}${q ? `&q=${encodeURIComponent(q)}` : ''}` : null} />
+      <Pager nextHref={results.length > PER_PAGE ? `/sellers?before=${rows[rows.length - 1].id}${q ? `&q=${encodeURIComponent(q)}` : ''}${kind ? `&kind=${kind}` : ''}` : null} />
     </>,
     { action: { href: '/sellers/new', label: '新規追加' } }
   );
 });
 
-type Values = Pick<Seller, 'name' | 'reading' | 'specialty' | 'bio' | 'avatar_key' | 'status' | 'is_featured' | 'featured_order'>;
-const BLANK: Values = { name: '', reading: '', specialty: '', bio: '', avatar_key: null, status: 'active', is_featured: 0, featured_order: 0 };
+type Values = Pick<Seller, 'name' | 'reading' | 'specialty' | 'bio' | 'avatar_key' | 'status' | 'is_featured' | 'featured_order' | 'is_managed' | 'theme'>;
+const BLANK: Values = { name: '', reading: '', specialty: '', bio: '', avatar_key: null, status: 'active', is_featured: 0, featured_order: 0, is_managed: 1, theme: 'fuji' };
 
 const formPage = (c: C, title: string, action: string, v: Values, errors?: string[]) =>
   adminPage(
@@ -141,6 +151,23 @@ const formPage = (c: C, title: string, action: string, v: Values, errors?: strin
           </div>
         </section>
         <section class="panel">
+          <h2 class="panel__title">運用</h2>
+          <label class="check">
+            <input type="checkbox" name="is_managed" value="1" checked={!!v.is_managed} />
+            運営が代行する
+          </label>
+          <p class="hint">この出品者への購入希望は、運営が対応します（通知メールが管理者に届きます）。</p>
+          <Row label="色" hint="出品者ページやカードの差し色になります。">
+            <select name="theme">
+              {Object.entries(THEMES).map(([k, label]) => (
+                <option value={k} selected={themeOf(v.theme) === k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Row>
+        </section>
+        <section class="panel">
           <h2 class="panel__title">トップページ</h2>
           <label class="check">
             <input type="checkbox" name="is_featured" value="1" checked={!!v.is_featured} />
@@ -166,6 +193,8 @@ async function readForm(c: C, b: Body, current: Seller | null): Promise<{ v: Val
     status: str(b, 'status', 20) === 'suspended' ? 'suspended' : 'active',
     is_featured: flag(b, 'is_featured'),
     featured_order: Math.min(9999, Math.max(0, int(b, 'featured_order'))),
+    is_managed: flag(b, 'is_managed'),
+    theme: themeOf(str(b, 'theme', 20)),
   };
   if (!v.name) errors.push('出品者名を入力してください');
   if (!errors.length) {
@@ -180,8 +209,8 @@ sellers.get('/new', (c) => formPage(c, '出品者を追加', '/sellers/new', BLA
 sellers.post('/new', async (c) => {
   const { v, errors } = await readForm(c, (await c.req.parseBody()) as Body, null);
   if (errors.length) return formPage(c, '出品者を追加', '/sellers/new', v, errors);
-  const res = await c.env.DB.prepare('INSERT INTO sellers (name, reading, specialty, bio, avatar_key, status, is_featured, featured_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order)
+  const res = await c.env.DB.prepare('INSERT INTO sellers (name, reading, specialty, bio, avatar_key, status, is_featured, featured_order, is_managed, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order, v.is_managed, v.theme)
     .run();
   return back(c, `/sellers/${res.meta.last_row_id}`, 'created');
 });
@@ -198,8 +227,8 @@ sellers.post('/:id{[0-9]+}', async (c) => {
   if (!row) return back(c, '/sellers', 'notfound');
   const { v, errors } = await readForm(c, (await c.req.parseBody()) as Body, row);
   if (errors.length) return formPage(c, '出品者を編集', `/sellers/${row.id}`, v, errors);
-  await c.env.DB.prepare('UPDATE sellers SET name = ?, reading = ?, specialty = ?, bio = ?, avatar_key = ?, status = ?, is_featured = ?, featured_order = ?, updated_at = ? WHERE id = ?')
-    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order, nowIso(), row.id)
+  await c.env.DB.prepare('UPDATE sellers SET name = ?, reading = ?, specialty = ?, bio = ?, avatar_key = ?, status = ?, is_featured = ?, featured_order = ?, is_managed = ?, theme = ?, updated_at = ? WHERE id = ?')
+    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order, v.is_managed, v.theme, nowIso(), row.id)
     .run();
   return back(c, `/sellers/${row.id}`, 'saved');
 });

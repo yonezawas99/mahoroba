@@ -17,6 +17,7 @@ import { listings } from './admin/listings';
 import { sellers } from './admin/sellers';
 import { taxonomy } from './admin/taxonomy';
 import { users } from './admin/users';
+import { wants } from './admin/wants';
 
 export const admin = new Hono<AppEnv>();
 
@@ -73,9 +74,10 @@ admin.route('/sellers', sellers);
 admin.route('/users', users);
 admin.route('/', taxonomy);
 admin.route('/', inbox);
+admin.route('/wants', wants);
 
 // ---- ダッシュボード ----
-const dashboard = async (c: C, errors?: string[]) => {
+const dashboard = async (c: C) => {
   const e = c.env;
   const conf = cfg(e);
   const n = await e.DB.prepare(
@@ -97,16 +99,6 @@ const dashboard = async (c: C, errors?: string[]) => {
     { label: '未対応の通報', value: n?.reports ?? 0, href: '/reports', alert: true },
     { label: '未対応のお問い合わせ', value: n?.contacts ?? 0, href: '/contacts', alert: true },
   ];
-  const status = [
-    { label: 'TURNSTILE_SITE_KEY', ok: !!e.TURNSTILE_SITE_KEY, note: '' },
-    { label: 'TURNSTILE_SECRET_KEY', ok: !!e.TURNSTILE_SECRET_KEY, note: '' },
-    { label: 'AWS_SES_ACCESS_KEY_ID / AWS_SES_SECRET_ACCESS_KEY', ok: sesConfigured(e), note: '' },
-    { label: 'AWS_SES_REGION', ok: !!e.AWS_SES_REGION, note: conf.sesRegion },
-    { label: 'MAIL_FROM', ok: !!e.MAIL_FROM, note: conf.mailFrom },
-    { label: 'SITE_URL', ok: !!e.SITE_URL, note: conf.siteUrl },
-    { label: 'IMAGE_BASE_URL', ok: !!e.IMAGE_BASE_URL, note: conf.imageBaseUrl },
-    { label: 'SITE_INDEXABLE（検索エンジンへの掲載）', ok: conf.indexable, note: conf.indexable ? '掲載を許可' : '掲載しない（公開前）' },
-  ];
   return adminPage(
     c,
     'ダッシュボード',
@@ -119,9 +111,34 @@ const dashboard = async (c: C, errors?: string[]) => {
           </a>
         ))}
       </div>
-      {(n?.demo ?? 0) > 0 && <p class="notice notice--info">サンプルの出品が {n?.demo} 件あります。公開開始前に「出品一覧」から削除してください。</p>}
+      {(n?.demo ?? 0) > 0 && <p class="notice notice--info">サンプル（内容・画像が仮）の出品が {n?.demo} 件あります。実際の内容・写真に差し替えたら、出品の編集画面で「サンプル」の印を外してください。</p>}
+    </>
+  );
+};
+
+admin.get('/', (c) => dashboard(c));
+
+// ---- 設定（設定状況の確認とテストメール。ふだん見るものではないのでダッシュボードとは分ける） ----
+const settingsPage = (c: C, errors?: string[]) => {
+  const e = c.env;
+  const conf = cfg(e);
+  const status = [
+    { label: 'TURNSTILE_SITE_KEY', ok: !!e.TURNSTILE_SITE_KEY, note: '' },
+    { label: 'TURNSTILE_SECRET_KEY', ok: !!e.TURNSTILE_SECRET_KEY, note: '' },
+    { label: 'AWS_SES_ACCESS_KEY_ID / AWS_SES_SECRET_ACCESS_KEY', ok: sesConfigured(e), note: '' },
+    { label: 'AWS_SES_REGION', ok: !!e.AWS_SES_REGION, note: conf.sesRegion },
+    { label: 'MAIL_FROM', ok: !!e.MAIL_FROM, note: conf.mailFrom },
+    { label: 'SITE_URL', ok: !!e.SITE_URL, note: conf.siteUrl },
+    { label: 'IMAGE_BASE_URL', ok: !!e.IMAGE_BASE_URL, note: conf.imageBaseUrl },
+    { label: 'SITE_INDEXABLE（検索エンジンへの掲載）', ok: conf.indexable, note: conf.indexable ? '掲載を許可' : '掲載しない（公開前）' },
+  ];
+  return adminPage(
+    c,
+    '設定',
+    <>
       <section class="panel">
         <h2 class="panel__title">設定状況</h2>
+        <p class="hint">値は Cloudflare ダッシュボードの「変数とシークレット」で登録します。</p>
         <table class="table">
           <tbody>
             {status.map((s) => (
@@ -149,7 +166,7 @@ const dashboard = async (c: C, errors?: string[]) => {
   );
 };
 
-admin.get('/', (c) => dashboard(c));
+admin.get('/settings', (c) => settingsPage(c));
 
 admin.post('/mail-test', async (c) => {
   const to = str((await c.req.parseBody()) as Body, 'to', 254);
@@ -157,7 +174,7 @@ admin.post('/mail-test', async (c) => {
   const result = isValidEmail(to)
     ? await sendMail(c.env, { to: [to], subject: `【${siteName}】テストメール`, text: `${siteName} 管理画面からのテストメールです。\n送信日時: ${nowIso()}\n` })
     : { ok: false, error: 'メールアドレスの形式が正しくありません' };
-  return result.ok ? back(c, '/', 'mail') : dashboard(c, [`送信に失敗しました: ${result.error}`]);
+  return result.ok ? back(c, '/settings', 'mail') : settingsPage(c, [`送信に失敗しました: ${result.error}`]);
 });
 
 // ---- パスワード変更 ----

@@ -36,6 +36,10 @@ export const DETAIL_FIELDS: Record<ListingType, { key: string; label: string }[]
 /** 願いのアイコン名（public/assets/img/icons.svg の symbol id は `wish-<名前>`） */
 export const WISH_ICONS = ['heart', 'ribbon', 'coin', 'key', 'flower', 'moon', 'clover', 'feather'] as const;
 
+/** 出品者ごとの色（sellers.theme）。見た目は public/assets/site.css の .theme-<名前> */
+export const THEMES: Record<string, string> = { fuji: '藤（紫）', sakura: '桜（ピンク）', kon: '紺', sora: '空（水色）', matcha: '抹茶（緑）', kohaku: '琥珀（黄）', akane: '茜（赤）', sumi: '墨（グレー）' };
+export const themeOf = (t: string | null | undefined): string => (t && t in THEMES ? t : 'fuji');
+
 export const yen = (n: number): string => '¥' + Math.max(0, Math.trunc(n)).toLocaleString('ja-JP');
 
 /** 画像キーを URL にする。先頭が / のものはサイト同梱の静的ファイル、それ以外は R2（画像ドメイン） */
@@ -52,14 +56,16 @@ export type CardListing = {
   seller_name: string;
   seller_specialty: string;
   seller_avatar_key: string | null;
+  seller_theme: string;
+  published_at: string | null;
 };
 export type TopCategory = { slug: string; name: string; description: string; image_key: string | null };
 export type TopWish = { slug: string; name: string; icon: string; image_key: string | null };
-export type TopSeller = { id: number; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null };
+export type TopSeller = { id: number; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null; theme: string };
 
-const CARD_SELECT = `SELECT l.id, l.title, l.price, l.type, l.image_key,
+const CARD_SELECT = `SELECT l.id, l.title, l.price, l.type, l.image_key, l.published_at,
         COALESCE(p.name, c.name) AS category_name,
-        s.id AS seller_id, s.name AS seller_name, s.specialty AS seller_specialty, s.avatar_key AS seller_avatar_key
+        s.id AS seller_id, s.name AS seller_name, s.specialty AS seller_specialty, s.avatar_key AS seller_avatar_key, s.theme AS seller_theme
    FROM listings l
    JOIN sellers s ON s.id = l.seller_id
    JOIN categories c ON c.id = l.category_id
@@ -72,7 +78,7 @@ export async function loadTop(db: D1Database) {
     db.prepare('SELECT slug, name, icon, image_key FROM wishes WHERE is_active = 1 ORDER BY sort_order, id LIMIT 12'),
     db.prepare(`${CARD_SELECT} WHERE l.status = 'published' AND l.is_featured = 1 AND s.status = 'active' ORDER BY l.featured_order, l.id LIMIT 8`),
     db.prepare(`${CARD_SELECT} WHERE l.status = 'published' AND s.status = 'active' ORDER BY l.published_at DESC LIMIT 16`),
-    db.prepare("SELECT id, name, reading, specialty, bio, avatar_key FROM sellers WHERE is_featured = 1 AND status = 'active' ORDER BY featured_order, id LIMIT 4"),
+    db.prepare("SELECT id, name, reading, specialty, bio, avatar_key, theme FROM sellers WHERE is_featured = 1 AND status = 'active' ORDER BY featured_order, id LIMIT 8"),
   ]);
   return {
     categories: categories.results as TopCategory[],
@@ -84,3 +90,128 @@ export async function loadTop(db: D1Database) {
   };
 }
 export type TopData = Awaited<ReturnType<typeof loadTop>>;
+
+// ============================================================
+// 一覧・詳細（公開ページ）
+// ============================================================
+export const LIST_PER_PAGE = 24;
+export const SORTS = { new: '新着順', price_asc: '価格の安い順', price_desc: '価格の高い順' } as const;
+export type Sort = keyof typeof SORTS;
+export type ListFilter = { q?: string; categoryIds?: number[]; wishId?: number; type?: ListingType; sellerId?: number; sort?: Sort; cursor?: string; limit?: number };
+
+/** 公開中の出品を条件で引く。ページ送りは「前のページの最後の行より後ろ」を引く方式（OFFSET を使わない） */
+export async function listCards(db: D1Database, f: ListFilter): Promise<{ items: CardListing[]; next: string | null }> {
+  const where = ["l.status = 'published'", "s.status = 'active'"];
+  const binds: (string | number)[] = [];
+  if (f.q) {
+    where.push("l.title LIKE ? ESCAPE '\\'");
+    binds.push(`%${f.q.replace(/[\\%_]/g, (m) => '\\' + m)}%`);
+  }
+  if (f.categoryIds && f.categoryIds.length) {
+    where.push(`l.category_id IN (${f.categoryIds.map(() => '?').join(',')})`);
+    binds.push(...f.categoryIds);
+  }
+  if (f.wishId) {
+    where.push('EXISTS (SELECT 1 FROM listing_wishes w WHERE w.listing_id = l.id AND w.wish_id = ?)');
+    binds.push(f.wishId);
+  }
+  if (f.type) {
+    where.push('l.type = ?');
+    binds.push(f.type);
+  }
+  if (f.sellerId) {
+    where.push('l.seller_id = ?');
+    binds.push(f.sellerId);
+  }
+  const sort: Sort = f.sort && f.sort in SORTS ? f.sort : 'new';
+  // 並び順は固定の 3 通りだけ（入力から SQL を組み立てない）
+  const col = sort === 'new' ? 'l.published_at' : 'l.price';
+  const desc = sort !== 'price_asc';
+  const m = /^(.{1,40})~(\d{1,15})$/.exec(f.cursor || '');
+  if (m) {
+    const v: string | number = sort === 'new' ? m[1] : Number(m[1]);
+    if (sort === 'new' || Number.isFinite(v)) {
+      where.push(`(${col} ${desc ? '<' : '>'} ? OR (${col} = ? AND l.id ${desc ? '<' : '>'} ?))`);
+      binds.push(v, v, Number(m[2]));
+    }
+  }
+  const limit = Math.min(48, Math.max(1, f.limit ?? LIST_PER_PAGE));
+  const { results } = await db
+    .prepare(`${CARD_SELECT} WHERE ${where.join(' AND ')} ORDER BY ${col} ${desc ? 'DESC' : 'ASC'}, l.id ${desc ? 'DESC' : 'ASC'} LIMIT ?`)
+    .bind(...binds, limit + 1)
+    .all<CardListing>();
+  const items = results.slice(0, limit);
+  const last = items[items.length - 1];
+  return { items, next: results.length > limit && last ? `${sort === 'new' ? last.published_at : last.price}~${last.id}` : null };
+}
+
+export type Category = { id: number; parent_id: number | null; slug: string; name: string; description: string; image_key: string | null };
+export type Wish = { id: number; slug: string; name: string; icon: string; image_key: string | null };
+
+/** カテゴリー（大・小）と願いをまとめて取得する（合わせて数十行） */
+export async function loadTaxonomy(db: D1Database): Promise<{ categories: Category[]; wishes: Wish[] }> {
+  const [c, w] = await db.batch([
+    db.prepare('SELECT id, parent_id, slug, name, description, image_key FROM categories WHERE is_active = 1 ORDER BY sort_order, id LIMIT 200'),
+    db.prepare('SELECT id, slug, name, icon, image_key FROM wishes WHERE is_active = 1 ORDER BY sort_order, id LIMIT 50'),
+  ]);
+  return { categories: c.results as Category[], wishes: w.results as Wish[] };
+}
+
+export type SellerProfile = { id: number; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null; theme: string; created_at: string };
+export type ListingDetail = {
+  id: number;
+  seller_id: number;
+  type: ListingType;
+  title: string;
+  description: string;
+  price: number;
+  image_key: string | null;
+  details: string;
+  notes: string;
+  is_demo: number;
+  published_at: string | null;
+  category_name: string;
+  category_slug: string;
+  parent_name: string | null;
+  parent_slug: string | null;
+};
+
+/** 商品・サービス詳細に出すデータ（1 往復） */
+export async function loadListing(db: D1Database, id: number) {
+  const [l, images, wishes, seller, others] = await db.batch([
+    db
+      .prepare(
+        `SELECT l.id, l.seller_id, l.type, l.title, l.description, l.price, l.image_key, l.details, l.notes, l.is_demo, l.published_at,
+                c.name AS category_name, c.slug AS category_slug, p.name AS parent_name, p.slug AS parent_slug
+           FROM listings l JOIN sellers s ON s.id = l.seller_id JOIN categories c ON c.id = l.category_id LEFT JOIN categories p ON p.id = c.parent_id
+          WHERE l.id = ? AND l.status = 'published' AND s.status = 'active'`
+      )
+      .bind(id),
+    db.prepare('SELECT key FROM listing_images WHERE listing_id = ? ORDER BY sort_order, id LIMIT 10').bind(id),
+    db.prepare('SELECT w.slug, w.name FROM listing_wishes lw JOIN wishes w ON w.id = lw.wish_id WHERE lw.listing_id = ? ORDER BY w.sort_order LIMIT 12').bind(id),
+    db.prepare('SELECT s.id, s.name, s.reading, s.specialty, s.bio, s.avatar_key, s.theme, s.created_at FROM sellers s WHERE s.id = (SELECT seller_id FROM listings WHERE id = ?)').bind(id),
+    db.prepare(`${CARD_SELECT} WHERE l.seller_id = (SELECT seller_id FROM listings WHERE id = ?) AND l.id <> ? AND l.status = 'published' AND s.status = 'active' ORDER BY l.published_at DESC LIMIT 4`).bind(id, id),
+  ]);
+  const listing = (l.results as ListingDetail[])[0];
+  const s = (seller.results as SellerProfile[])[0];
+  if (!listing || !s) return null;
+  return { listing, images: (images.results as { key: string }[]).map((r) => r.key), wishes: wishes.results as { slug: string; name: string }[], seller: s, others: others.results as CardListing[] };
+}
+export type ListingData = NonNullable<Awaited<ReturnType<typeof loadListing>>>;
+
+export const loadSeller = (db: D1Database, id: number) =>
+  db.prepare("SELECT id, name, reading, specialty, bio, avatar_key, theme, created_at FROM sellers WHERE id = ? AND status = 'active'").bind(id).first<SellerProfile>();
+
+export async function listSellers(db: D1Database): Promise<(SellerProfile & { listing_count: number })[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT s.id, s.name, s.reading, s.specialty, s.bio, s.avatar_key, s.theme, s.created_at,
+              (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id AND l.status = 'published') AS listing_count
+         FROM sellers s WHERE s.status = 'active' ORDER BY s.is_featured DESC, s.featured_order, s.id LIMIT 60`
+    )
+    .all<SellerProfile & { listing_count: number }>();
+  return results;
+}
+
+export const REQUEST_STATUS: Record<string, string> = { requested: '申込', accepted: '承諾', in_progress: '進行中', delivered: '納品・発送済み', completed: '完了', declined: '辞退', cancelled: 'キャンセル' };
+export const REPORT_REASONS = ['効果の保証・誇大な表現', '不安をあおる表現', '商品説明と内容が違う', '権利の侵害', 'その他'] as const;

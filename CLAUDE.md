@@ -21,7 +21,9 @@ Claude Code がプロジェクト全体を通じて参照するインデック�
 - **ページの URL は `docs/サイト構成.md` の表を正とする**。新しいページを足すときは先に表を更新する
 - **確認・審査していない情報を「認証済み」「実績」として表示しない**。ダミーのレビューも置かない
 - **デザインの分担**: 画像生成・CSS・アイコンは Codex（`codex exec`）が作り、Claude は構造（HTML）・ロジック・DB・ドキュメントと、デザインの監修（指示・確認・差し戻し）を担当する。Claude 自身は画像を作らない
-- **サンプルデータ（`is_demo = 1`）は公開前に削除する**。評価・レビュー・実績の表示は入れない
+- **運営会社は meld**。運営代行の出品者（`sellers.is_managed = 1`）は残して運用し、購入希望には運営が対応する。運営が代行していることはサイト上で隠さない。評価・レビュー・実績の表示は入れない（`docs/運営・安全方針.md` 6 章）
+- **内容・画像が仮の出品は `is_demo = 1`**。実物のある商品は、購入希望に応じる前に実物の写真へ差し替えて印を外す
+- **公開ページ（トップ・一覧・詳細・出品者・固定ページ）は全員に同じ HTML を返してキャッシュする**。ログイン状態で変わる表示を入れない。会員まわりは `src/routes/member.tsx`（`no-store`）に置く
 - **`public/` に非公開情報を置かない**（docs・SQL・.env）。`public/` は全て公開される
 - **ローカル実行は前提にしない**。確認は `npm run typecheck` と `npm run dry-run`、動作は本番（Workers Builds のデプロイ）で見る
 - **回答は簡潔に**。「作業の概要 / ユーザーが実施すること / 次のタスク」を短く書く。長い注意書きは書かない
@@ -91,10 +93,11 @@ Cloudflare Workers + Hono（TypeScript, hono/jsx SSR）/ Workers Assets（`publi
 |---|---|
 | Worker エントリ | `src/index.ts` |
 | 型・設定の既定値 | `src/env.ts` |
-| 公開ルート / ビュー | `src/routes/site.tsx` / `src/views/site/*.tsx`（共通コンポーネントは `parts.tsx`） |
+| 公開ルート / ビュー | `src/routes/site.tsx`（探す・固定ページ）・`src/routes/member.tsx`（会員・購入希望・お問い合わせ）/ `src/views/site/*.tsx`（共通コンポーネントは `parts.tsx`） |
+| 会員セッション・トークン | `src/lib/member.ts` |
 | マーケットの定数・クエリ | `src/lib/market.ts` |
 | 管理ルート / ビュー | `src/routes/admin.tsx`・`src/routes/admin/*.tsx` / `src/views/admin.tsx` |
-| スタイル・アイコン・画像 | `public/assets/site.css`・`admin.css`・`admin.js` / `public/assets/img/` |
+| スタイル・アイコン・画像 | `public/assets/site.css`・`admin.css`・`admin.js` / `public/assets/img/`（出品のサンプル画像は `img/market/`） |
 | デザイン案 | `docs/design/top-reference.png` |
 | 認証・セッション・パスワード | `src/lib/auth.ts` / `session.ts` / `password.ts` |
 | Turnstile / SES / 画像 | `src/lib/turnstile.ts` / `ses.ts` / `images.ts` |

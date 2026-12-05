@@ -31,6 +31,11 @@ listings.get('/', async (c) => {
     where.push("l.title LIKE ? ESCAPE '\\'");
     binds.push(`%${likeEscape(q)}%`);
   }
+  const sellerId = Number(c.req.query('seller'));
+  if (Number.isInteger(sellerId) && sellerId > 0) {
+    where.push('l.seller_id = ?');
+    binds.push(sellerId);
+  }
   const [list, counts] = await c.env.DB.batch([
     c.env.DB.prepare(
       `SELECT l.id, l.title, l.price, l.type, l.status, l.is_featured, l.is_demo, l.image_key, l.created_at, s.name AS seller_name, c.name AS category_name
@@ -296,6 +301,12 @@ async function formPage(c: C, title: string, action: string, v: FormValues, exis
             <input type="checkbox" name="is_featured" value="1" checked={!!v.is_featured} />
             「おすすめ」に表示する
           </label>
+          {existing && (
+            <label class="check">
+              <input type="checkbox" name="is_demo" value="1" checked={!!existing.is_demo} />
+              サンプル（内容・画像が仮のもの）
+            </label>
+          )}
           <Row label="表示順" hint="小さい数字が先に表示されます。">
             <input type="number" name="featured_order" value={v.featured_order} min={0} max={9999} class="input--num" />
           </Row>
@@ -391,16 +402,18 @@ listings.post('/:id{[0-9]+}', async (c) => {
   const id = Number(c.req.param('id'));
   const row = await find(c.env.DB, id);
   if (!row) return back(c, '/listings', 'notfound');
-  const { v, errors } = await readForm(c, (await c.req.parseBody()) as Body, row);
+  const body = (await c.req.parseBody()) as Body;
+  const { v, errors } = await readForm(c, body, row);
   if (errors.length) return formPage(c, '出品を編集', `/listings/${id}`, v, row, errors);
+  const isDemo = flag(body, 'is_demo');
   const now = nowIso();
   // 初めて公開にしたときだけ公開日時を入れる（新着の並びに使う）
   const publishedAt = row.published_at ?? (v.status === 'published' ? now : null);
   await c.env.DB.batch([
     c.env.DB.prepare(
       `UPDATE listings SET seller_id = ?, category_id = ?, type = ?, title = ?, description = ?, price = ?, image_key = ?, details = ?, notes = ?,
-              status = ?, review_note = ?, is_featured = ?, featured_order = ?, published_at = ?, updated_at = ? WHERE id = ?`
-    ).bind(v.seller_id, v.category_id, v.type, v.title, v.description, v.price, v.image_key, JSON.stringify(v.details), v.notes, v.status, v.review_note, v.is_featured, v.featured_order, publishedAt, now, id),
+              status = ?, review_note = ?, is_featured = ?, featured_order = ?, is_demo = ?, published_at = ?, updated_at = ? WHERE id = ?`
+    ).bind(v.seller_id, v.category_id, v.type, v.title, v.description, v.price, v.image_key, JSON.stringify(v.details), v.notes, v.status, v.review_note, v.is_featured, v.featured_order, isDemo, publishedAt, now, id),
     ...relationStatements(c.env.DB, id, v, v.image_key !== row.image_key),
   ]);
   return back(c, `/listings/${id}`, 'saved');

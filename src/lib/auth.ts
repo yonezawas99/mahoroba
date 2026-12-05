@@ -46,7 +46,7 @@ export const requireCsrf: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-async function isLocked(db: D1Database, ip: string, username: string): Promise<boolean> {
+export async function isLocked(db: D1Database, ip: string, username: string): Promise<boolean> {
   const since = new Date(Date.now() - WINDOW_MIN * 60 * 1000).toISOString();
   const row = await db
     .prepare('SELECT COUNT(*) AS ip_fails, COALESCE(SUM(username = ?), 0) AS user_fails FROM login_attempts WHERE ip = ? AND success = 0 AND created_at > ?')
@@ -55,7 +55,7 @@ async function isLocked(db: D1Database, ip: string, username: string): Promise<b
   return (row?.user_fails ?? 0) >= MAX_FAILS_PER_USER || (row?.ip_fails ?? 0) >= MAX_FAILS_PER_IP;
 }
 
-async function recordAttempt(db: D1Database, ip: string, username: string, success: boolean): Promise<void> {
+export async function recordAttempt(db: D1Database, ip: string, username: string, success: boolean): Promise<void> {
   await db.batch([
     db.prepare('INSERT INTO login_attempts (ip, username, success) VALUES (?, ?, ?)').bind(ip, username, success ? 1 : 0),
     // 古い記録は都度掃除（テーブル肥大防止）
