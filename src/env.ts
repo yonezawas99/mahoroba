@@ -14,6 +14,8 @@ export type Bindings = {
   TURNSTILE_SITE_KEY?: string;
   AWS_SES_REGION?: string;
   MAIL_FROM?: string;
+  /** Google タグ マネージャーのコンテナ ID。'off' で読み込まない */
+  GTM_ID?: string;
 
   // シークレット
   TURNSTILE_SECRET_KEY?: string;
@@ -56,6 +58,7 @@ export function cfg(env: Bindings) {
     indexable: env.SITE_INDEXABLE === '1',
     turnstileSiteKey: env.TURNSTILE_SITE_KEY || '',
     sesRegion: env.AWS_SES_REGION || 'ap-northeast-1',
+    gtmId: env.GTM_ID === 'off' ? '' : (env.GTM_ID || 'GTM-PH79GDC5').trim(),
     mailFrom: (env.MAIL_FROM || 'まほろば <no-reply@mahoroba.page>').trim(),
   };
 }

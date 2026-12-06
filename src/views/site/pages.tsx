@@ -263,6 +263,10 @@ export const PAGES: Record<string, Page> = {
         <p>法令に基づく場合を除き、同意なく第三者に提供しません。購入希望の内容は、対応のために出品者へ共有します。</p>
         <H>外部サービス</H>
         <p>不正なアクセスを防ぐために Cloudflare Turnstile を、メールの送信に Amazon SES を利用しています。</p>
+        <H>アクセス解析</H>
+        <p>
+          サイトの利用状況を知るために、Google アナリティクス（Google タグ マネージャー経由）を利用しています。Cookie などを使って閲覧の情報を集めますが、個人を特定する情報は含みません。集めた情報は Google の<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">プライバシーポリシー</a>に沿って管理されます。ブラウザーの設定や Google が提供する<a href="https://tools.google.com/dlpage/gaoptout" target="_blank" rel="noopener">オプトアウト アドオン</a>で、収集を止めることができます。
+        </p>
         <H>お問い合わせ</H>
         <p>
           開示・訂正・削除のご依頼は<a href="/contact">お問い合わせ</a>からご連絡ください。

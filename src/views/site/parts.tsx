@@ -259,6 +259,22 @@ export const SectionHeading: FC<{ title: string; lead?: string; variant?: 'cente
   </div>
 );
 
+/**
+ * Google タグ マネージャー（GA）。公開側の画面だけに入れる（管理画面には入れない）
+ * メール確認・パスワード再設定の URL の token は、計測に送らないよう先にアドレスバーから消す
+ */
+const Gtm: FC<{ id: string }> = ({ id }) => (
+  <>
+    <script
+      dangerouslySetInnerHTML={{
+        __html: `(function(){var u=new URL(location.href);if(u.searchParams.has('token')){u.searchParams.delete('token');history.replaceState(null,'',u.pathname+u.search+u.hash)}})();
+window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());`,
+      }}
+    />
+    <script async src={`https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(id)}`}></script>
+  </>
+);
+
 /** ogImage = 共有画像の URL（絶対 URL）。jsonLd = 構造化データ（記事ページなど） */
 export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; path: string; noindex?: boolean; turnstile?: boolean; ogImage?: string; ogType?: string; jsonLd?: unknown[]; children?: Child }> = ({ conf, title, description, path, noindex, turnstile, ogImage, ogType, jsonLd, children }) => {
   const fullTitle = title ? `${title} | ${conf.siteName}` : `${conf.siteName} | あなたの願いが、見つかる場所。`;
@@ -268,6 +284,7 @@ export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; p
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        {conf.gtmId && <Gtm id={conf.gtmId} />}
         <title>{fullTitle}</title>
         <meta name="description" content={desc} />
         {(!conf.indexable || noindex) && <meta name="robots" content="noindex, nofollow" />}
