@@ -4,7 +4,12 @@ import type { Child, FC } from 'hono/jsx';
 import type { Cfg } from '../../env';
 import { Breadcrumbs, PageHead, SiteLayout } from './parts';
 
-export const COMPANY = 'meld';
+export const COMPANY = '株式会社MELD';
+// 事業者の情報（https://meld.co.jp/terms-of-use と同じ内容。2026-12-06 確認）
+const COMPANY_REP = '代表取締役　岡田　絵里';
+const COMPANY_ADDRESS = '〒156-0057 東京都世田谷区上北沢4-33-21　ヴィラロンド304';
+const COMPANY_EMAIL = 'info@meld.co.jp';
+const TEL_NOTE = '電話番号はお客様からのご要望に基づき遅滞なく電子メールにて通知いたします。電話番号が必要な方は、お問い合わせフォームまたはメールでお申し出ください。';
 
 type Page = { title: string; lead?: string; parent?: { href: string; label: string }; body: () => Child };
 
@@ -208,13 +213,13 @@ export const PAGES: Record<string, Page> = {
           <dd>{COMPANY}</dd>
           <dt>サービス名</dt>
           <dd>まほろば（mahoroba.page）</dd>
-          <dt>所在地</dt>
-          <dd>準備中</dd>
           <dt>代表者</dt>
-          <dd>準備中</dd>
+          <dd>{COMPANY_REP}</dd>
+          <dt>所在地</dt>
+          <dd>{COMPANY_ADDRESS}</dd>
           <dt>お問い合わせ</dt>
           <dd>
-            <a href="/contact">お問い合わせフォーム</a>
+            <a href="/contact">お問い合わせフォーム</a>、またはメール（{COMPANY_EMAIL}）
           </dd>
         </dl>
       </>
@@ -269,12 +274,20 @@ export const PAGES: Record<string, Page> = {
     title: '特定商取引法に関する表示',
     body: () => (
       <>
-        <Pending />
+        <p class="note">お支払い・返品にかかわる項目は、決済機能の公開までに確定したものを掲載します。</p>
         <dl class="spec">
-          <dt>事業者</dt>
+          <dt>販売事業者</dt>
           <dd>{COMPANY}</dd>
-          <dt>所在地・電話番号</dt>
-          <dd>準備中</dd>
+          <dt>代表者</dt>
+          <dd>{COMPANY_REP}</dd>
+          <dt>所在地</dt>
+          <dd>{COMPANY_ADDRESS}</dd>
+          <dt>電話番号</dt>
+          <dd>{TEL_NOTE}</dd>
+          <dt>お問い合わせ</dt>
+          <dd>
+            <a href="/contact">お問い合わせフォーム</a>、またはメール（{COMPANY_EMAIL}）
+          </dd>
           <dt>販売価格</dt>
           <dd>各商品・サービスのページに表示</dd>
           <dt>支払方法・時期</dt>
@@ -282,7 +295,7 @@ export const PAGES: Record<string, Page> = {
           <dt>引き渡し時期</dt>
           <dd>各商品・サービスのページに表示</dd>
           <dt>返品・キャンセル</dt>
-          <dd>準備中</dd>
+          <dd>決済機能の公開までに掲載します</dd>
         </dl>
       </>
     ),

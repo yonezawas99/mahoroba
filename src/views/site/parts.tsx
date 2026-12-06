@@ -156,7 +156,7 @@ export const Footer: FC = () => (
         </nav>
       ))}
     </div>
-    <p class="footer__legal container">© meld</p>
+    <p class="footer__legal container">© 株式会社MELD</p>
   </footer>
 );
 
