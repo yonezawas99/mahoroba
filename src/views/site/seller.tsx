@@ -307,7 +307,7 @@ export const SellerListingFormPage: FC<{ conf: Cfg; me: Member; v: ListingValues
         </Field>
         <fieldset class="field">
           <legend class="field__label">願い・目的</legend>
-          <div class="check-grid">
+          <div class="check-grid" data-max-checks="3">
             {wishes.map((w) => (
               <label class="check">
                 <input type="checkbox" name={`wish_${w.id}`} value="1" checked={v.wishIds.includes(w.id)} />
@@ -316,6 +316,7 @@ export const SellerListingFormPage: FC<{ conf: Cfg; me: Member; v: ListingValues
             ))}
           </div>
           <span class="field__hint">「願いから探す」に表示されます。3 つまで選べます。</span>
+          <script src="/assets/site.js" defer></script>
         </fieldset>
         <fieldset class="field">
           <legend class="field__label">画像（{MAX_LISTING_IMAGES} 枚まで）</legend>
