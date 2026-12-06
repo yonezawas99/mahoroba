@@ -1,7 +1,7 @@
 // コラム（読みもの）: 定数・Markdown の変換・クエリ
 // 本文は運営だけが書くが、出力する HTML は下の変換で作る要素だけに限る（入力の HTML はすべてエスケープする）
 
-export const COLUMN_CATEGORIES = { fortune: '占い・鑑定', stone: '天然石', prayer: '祈祷・ヒーリング', charm: 'お守り・開運グッズ', guide: 'まほろばの使い方' } as const;
+export const COLUMN_CATEGORIES = { fortune: '占い・鑑定', stone: '天然石', prayer: '祈祷・ヒーリング', charm: 'お守り・開運グッズ', guide: '暮らし・文化' } as const;
 export type ColumnCategory = keyof typeof COLUMN_CATEGORIES;
 export const COLUMN_KINDS = { pillar: '柱の記事', single: '個別の記事', zukan: '図鑑', interview: '出品者の紹介' } as const;
 export type ColumnKind = keyof typeof COLUMN_KINDS;

@@ -28,7 +28,6 @@ export const ColumnCardView: FC<{ conf: Cfg; item: Card }> = ({ conf, item }) =>
           <p class="column-card__desc">{item.description}</p>
           <p class="column-card__meta">
             <time datetime={item.published_at}>{dateJa(item.published_at)}</time>
-            <span>{item.author_name}</span>
           </p>
         </div>
       </a>

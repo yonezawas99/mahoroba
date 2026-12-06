@@ -214,3 +214,34 @@
 .check{align-items:flex-start;gap:8px}.check input[type="checkbox"],.check input[type="radio"]{flex:none;width:18px;height:18px;margin-top:.25rem}
 @media (max-width:767px){.breadcrumbs{padding-block:12px 8px}.account{gap:12px;padding-block:0 2rem}.account__nav{display:flex;flex-wrap:wrap;gap:8px;overflow:visible;align-items:center}.account__nav-title{flex:0 0 100%;width:100%;white-space:normal;margin:4px 0 0;padding:6px 8px 0;border-top:1px solid var(--line);border-left:0}.account__nav a,.account__nav form>button{flex:0 0 auto}.account__nav form{display:block;flex:0 0 auto;margin:0}.account__main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),.account__main select,.account__main textarea{width:100%;max-width:100%;min-width:0}}
 .check.is-disabled{color:#aaa4ad;cursor:not-allowed;opacity:.72}
+
+/* Column card layout */
+.column-grid{gap:1.25rem}
+.column-card{border-radius:var(--radius-sm);transition:box-shadow .2s ease}
+.column-card:hover{transform:none;box-shadow:var(--shadow-soft)}
+.column-card:hover .column-card__title{color:var(--c-wine)}
+.column-card__media{aspect-ratio:16 / 9}
+.column-card__title{font-size:17px;line-height:1.45;font-weight:700;-webkit-line-clamp:2}
+.column-card__desc{font-size:14px;line-height:1.55;-webkit-line-clamp:2}
+.column-card__meta{font-size:13px}
+
+@media (max-width:639px){
+  .column-grid{grid-template-columns:1fr;gap:0;margin-bottom:1.5rem}
+  .column-card{border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent}
+  .column-card:first-child{border-top:1px solid var(--line)}
+  .column-card:hover{box-shadow:none}
+  .column-card__link{flex-direction:row;align-items:stretch;gap:.75rem;padding:.7rem 0}
+  .column-card__media{flex:0 0 112px;width:112px;height:84px;aspect-ratio:4 / 3;border-radius:var(--radius-sm)}
+  .column-card__body{padding:0;gap:0}
+  .column-card__title{margin:.25rem 0 .2rem;font-size:16px;line-height:1.4;-webkit-line-clamp:3}
+  .column-card__desc{display:none}
+  .column-card__meta{margin:auto 0 0;padding-top:.25rem;font-size:13px}
+}
+
+@media (min-width:640px){
+  .column-card__media{aspect-ratio:16 / 9}
+}
+
+@media (min-width:1024px){
+  .column-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
