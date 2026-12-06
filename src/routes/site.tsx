@@ -216,6 +216,15 @@ site.get('/column/:slug{[a-z0-9-]{1,60}}', (c) =>
   )
 );
 
+// robots.txt。公開前（SITE_INDEXABLE ≠ '1'）は全体を止めるが、Search Console がサイトマップを読めるよう /sitemap.xml だけ許可する
+site.get('/robots.txt', (c) => {
+  const conf = cfg(c.env);
+  const body = conf.indexable
+    ? `User-agent: *\nDisallow: /mahoroba_admin\n\nSitemap: ${conf.siteUrl}/sitemap.xml\n`
+    : `User-agent: *\nAllow: /sitemap.xml\nDisallow: /\n\nSitemap: ${conf.siteUrl}/sitemap.xml\n`;
+  return c.text(body, 200, { 'Cache-Control': 'public, max-age=3600' });
+});
+
 // サイトマップ（検索エンジン向け。公開中のページだけを並べる）
 site.get('/sitemap.xml', async (c) => {
   const key = new Request(c.req.url);
