@@ -105,6 +105,16 @@ const navItems = (n: NavCounts): NavItem[] => [
       { href: '/wishes', label: '願い' },
     ],
   },
+  {
+    href: '/columns',
+    label: 'コラム',
+    icon: 'a-note',
+    children: [
+      { href: '/columns', label: '記事一覧' },
+      { href: '/columns/new', label: '記事を追加' },
+      { href: '/columns/authors', label: '書く人' },
+    ],
+  },
   { href: '/requests', label: '購入希望', icon: 'a-inbox', badge: n.requests },
   { href: '/reports', label: '通報', icon: 'a-flag', badge: n.reports },
   { href: '/contacts', label: 'お問い合わせ', icon: 'a-mail', badge: n.contacts },

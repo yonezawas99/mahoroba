@@ -14,6 +14,7 @@ import type { ListingStatus } from '../lib/market';
 import { Badge, Csrf, LoginPage, PostButton, Row, dateJst } from '../views/admin';
 import type { Body, C } from './admin/common';
 import { adminPage, back, str } from './admin/common';
+import { columns } from './admin/columns';
 import { inbox } from './admin/inbox';
 import { listings } from './admin/listings';
 import { moderation } from './admin/moderation';
@@ -78,6 +79,7 @@ admin.route('/users', users);
 admin.route('/', taxonomy);
 admin.route('/', inbox);
 admin.route('/wants', wants);
+admin.route('/columns', columns);
 admin.route('/', moderation);
 
 // ---- ダッシュボード ----

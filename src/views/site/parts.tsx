@@ -37,6 +37,7 @@ export const NAV_CATEGORIES = [
   { href: '/categories/stone', label: '天然石・パワーストーン' },
   { href: '/categories/charm', label: 'お守り・開運グッズ' },
   { href: '/wishes', label: '願いから探す' },
+  { href: '/column', label: 'コラム' },
 ];
 
 export const Header: FC = () => (
@@ -116,6 +117,7 @@ const FOOTER_COLUMNS = [
     links: [
       { href: '/guide/buy', label: '購入者ガイド' },
       { href: '/guide/sell', label: '出品者ガイド' },
+      { href: '/column', label: 'コラム' },
       { href: '/faq', label: 'よくある質問' },
       { href: '/safety', label: '安全・安心への取り組み' },
       { href: '/contact', label: 'お問い合わせ' },
@@ -257,7 +259,8 @@ export const SectionHeading: FC<{ title: string; lead?: string; variant?: 'cente
   </div>
 );
 
-export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; path: string; noindex?: boolean; turnstile?: boolean; children?: Child }> = ({ conf, title, description, path, noindex, turnstile, children }) => {
+/** ogImage = 共有画像の URL（絶対 URL）。jsonLd = 構造化データ（記事ページなど） */
+export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; path: string; noindex?: boolean; turnstile?: boolean; ogImage?: string; ogType?: string; jsonLd?: unknown[]; children?: Child }> = ({ conf, title, description, path, noindex, turnstile, ogImage, ogType, jsonLd, children }) => {
   const fullTitle = title ? `${title} | ${conf.siteName}` : `${conf.siteName} | あなたの願いが、見つかる場所。`;
   const desc = description || '占い・祈祷・天然石・お守りなど、心に寄り添うスピリチュアルのマーケットプレイス「まほろば」。';
   return (
@@ -271,7 +274,9 @@ export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; p
         <link rel="canonical" href={`${conf.siteUrl}${path}`} />
         <meta property="og:title" content={fullTitle} />
         <meta property="og:description" content={desc} />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content={ogType || 'website'} />
+        {ogImage && <meta property="og:image" content={ogImage} />}
+        {ogImage && <meta name="twitter:card" content="summary_large_image" />}
         <meta property="og:url" content={`${conf.siteUrl}${path}`} />
         <meta name="theme-color" content="#241B30" />
         <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml" />
@@ -279,6 +284,9 @@ export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; p
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Shippori+Mincho:wght@500;600;700&family=Zen+Maru+Gothic:wght@500;700&display=swap" />
         <link rel="stylesheet" href="/assets/site.css" />
+        {(jsonLd || []).map((d) => (
+          <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(d).replace(/</g, '\\u003c') }} />
+        ))}
         {turnstile && <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>}
       </head>
       <body>
