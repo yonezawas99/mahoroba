@@ -106,7 +106,7 @@ const AuthorBox: FC<{ conf: Cfg; author: Author; label: string; link?: boolean }
 export const ColumnArticlePage: FC<{ conf: Cfg; d: ColumnData; listings: CardListing[]; related: Card[]; preview?: boolean }> = ({ conf, d, listings, related, preview }) => {
   const { col, author, reviewer } = d;
   const path = `/column/${col.slug}`;
-  const body = renderMarkdown(col.body_md);
+  const body = renderMarkdown(col.body_md, true);
   const lead = col.lead ? renderMarkdown(col.lead).html : '';
   const faq = parseFaq(col.faq);
   const cover = imageUrl(conf, col.cover_key);

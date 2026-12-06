@@ -31,10 +31,16 @@ const cells = (line: string): string[] =>
 
 export type Toc = { id: string; text: string }[];
 
-export function renderMarkdown(md: string): { html: string; toc: Toc } {
+export function renderMarkdown(md: string, sections = false): { html: string; toc: Toc } {
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
   const toc: Toc = [];
-  const out: string[] = [];
+  let out: string[] = [];
+  // sections = true: 大見出し（##）ごとに <section class="column-section"> で包む（見出しの前の導入は column-section--intro）
+  const parts: { cls: string; html: string[] }[] = [];
+  const flush = (cls: string) => {
+    if (out.length) parts.push({ cls, html: out });
+    out = [];
+  };
   let i = 0;
   const isBlockStart = (l: string) => /^(#{2,3} |[-*] |\d+\. |\||> |:::|!\[)/.test(l);
 
@@ -46,6 +52,7 @@ export function renderMarkdown(md: string): { html: string; toc: Toc } {
     }
     let m: RegExpMatchArray | null;
     if ((m = line.match(/^## (.+)$/))) {
+      if (sections) flush(toc.length ? 'column-section' : 'column-section column-section--intro');
       const id = `h-${toc.length + 1}`;
       toc.push({ id, text: m[1].trim() });
       out.push(`<h2 id="${id}">${inline(m[1].trim())}</h2>`);
@@ -95,7 +102,9 @@ export function renderMarkdown(md: string): { html: string; toc: Toc } {
       out.push(`<p>${p.map(inline).join('')}</p>`);
     }
   }
-  return { html: out.join('\n'), toc };
+  if (!sections) return { html: out.join('\n'), toc };
+  flush(toc.length ? 'column-section' : 'column-section column-section--intro');
+  return { html: parts.map((p) => `<section class="${p.cls}">\n${p.html.join('\n')}\n</section>`).join('\n'), toc };
 }
 
 /** よくある質問: 「Q. 」で始まる行が質問、「A. 」から次の質問までが答え */

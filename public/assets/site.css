@@ -246,3 +246,42 @@
 @media (min-width:1024px){
   .column-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+/* Column article: comfortable long-form reading surfaces */
+.column{width:min(960px,calc(100% - 24px));padding-inline:0;background:transparent;color:#2f2a36}
+.column__head,.column__cover,.column-lead,.column-toc,.column-body>section,.column-faq,.column-about{border:1px solid rgba(64,43,79,.12);border-radius:var(--radius);background:var(--c-white);box-shadow:0 3px 14px rgba(48,34,62,.06)}
+.column__head{margin-bottom:1rem;padding:1.25rem 20px 1.35rem}
+.column__title{margin-bottom:0;color:#2f2a36;letter-spacing:.02em;text-wrap:balance}
+.column__cover{margin:0 0 1.25rem;overflow:hidden}
+.column__cover img{border-radius:0}
+.column-lead{margin:0 0 1.25rem;padding:1.15rem 20px;background:#fbf7ee}
+.column-toc{margin:0 0 1.5rem}
+.column-toc summary{padding-inline:20px}
+.column-toc ol{padding-right:20px;padding-left:2.9rem}
+.column-body{font-size:17px;line-height:1.9;letter-spacing:.04em;text-align:left;text-wrap:pretty}
+.column-body>section{max-width:824px;margin:0 auto 1.25rem;padding:1.35rem 20px .9rem}
+.column-body>section.column-section--intro{background:#faf7fc}
+.column-body>section>h2{scroll-margin-top:calc(90px + 1rem);margin:0 0 1.15rem;padding:.1rem 0 .65rem .8rem;border:0;border-left:3px solid var(--c-gold);font:600 clamp(1.3rem,4vw,1.65rem)/1.5 "Shippori Mincho",serif;letter-spacing:.02em;word-break:auto-phrase;text-wrap:balance}
+.column-body>section>h3{margin:1.8rem -4px .8rem;padding:.48rem .7rem;border:0;border-left:3px solid var(--c-lavender);border-radius:0 var(--radius-sm) var(--radius-sm) 0;background:#f4eef9;font-size:1.08rem;line-height:1.5;word-break:auto-phrase;text-wrap:pretty}
+.column-body p{margin:0 0 1.5em}
+.column-body strong{font-weight:700;background:linear-gradient(transparent 60%,#f2e3ae 60%,#f2e3ae 93%,transparent 93%)}
+.column-body ul,.column-body ol{margin-bottom:1.5em}
+.column-body blockquote,.column-body figure,.column-body .table-scroll,.column-body .callout{max-width:100%;margin-top:1.5em;margin-bottom:1.5em}
+.column-body blockquote{padding:.95rem 1rem;color:#504656;background:#faf7fc}
+.column-body figure img{width:100%}
+.column-body .callout{padding:1rem;border-radius:var(--radius-sm)}
+.column-body .table-scroll{overflow-x:auto}
+.column-faq{margin-top:1.5rem;padding:1.35rem 20px .9rem}
+.column-faq h2{margin:0 0 1.15rem;padding:.1rem 0 .65rem .8rem;border:0;border-left:3px solid var(--c-gold);font:600 1.35rem/1.5 "Shippori Mincho",serif;word-break:auto-phrase;text-wrap:balance}
+.column-faq__item{margin:.75rem 0;background:#fff}
+.column-about{margin-top:1.5rem;padding:1.35rem 20px .25rem}
+.column-about__title{padding-left:.8rem;border-left:3px solid var(--c-gold);word-break:auto-phrase;text-wrap:balance}
+
+@media (min-width:640px){
+  .column__head{padding:1.75rem 32px 1.9rem}
+  .column-lead{padding:1.35rem 32px}
+  .column-toc summary{padding-inline:32px}
+  .column-toc ol{padding-right:32px}
+  .column-body>section{padding:1.75rem 32px 1.25rem}
+  .column-faq,.column-about{padding-inline:32px}
+}
