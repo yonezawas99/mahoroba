@@ -34,6 +34,16 @@ async function cached(c: C, render: () => Promise<string | null>, ttl = TTL_SEC)
   return res;
 }
 
+/**
+ * 出品が変わったときに、新着が並ぶページのキャッシュを消す（すぐ新着に出るようにする）。
+ * 消えるのは処理した拠点のキャッシュだけで、ほかの拠点は最大 TTL 秒で入れ替わる
+ */
+export function purgeListingPages(c: C, listingId?: number): void {
+  const origin = new URL(c.req.url).origin;
+  const paths = ['/', '/explore', '/explore?sort=new', ...(listingId ? [`/items/${listingId}`] : [])];
+  c.executionCtx.waitUntil(Promise.all(paths.map((p) => caches.default.delete(new Request(origin + p)))));
+}
+
 export const notFound = async (c: { env: AppEnv['Bindings']; req: { url: string } }) =>
   new Response(await html(<NotFoundPage conf={cfg(c.env)} path={new URL(c.req.url).pathname} />), { status: 404, headers: { 'Content-Type': 'text/html; charset=UTF-8', 'Cache-Control': 'no-store' } });
 

@@ -34,7 +34,7 @@ import {
 } from '../views/site/seller';
 import type { C } from './member';
 import { NOTICE as MEMBER_NOTICE, need, originGuard, page, str } from './member';
-import { notFound } from './site';
+import { notFound, purgeListingPages } from './site';
 
 export const seller = new Hono<AppEnv>();
 seller.use('*', originGuard);
@@ -320,6 +320,7 @@ seller.post('/seller/listings/new', async (c) => {
   const id = Number(res.meta.last_row_id);
   await db.batch(relationStatements(db, id, v));
   if (submit) mailAdmins(c, '新しい出品が公開されました', `出品者: ${s.seller.name}\nタイトル: ${v.title}\n確認: ${cfg(c.env).siteUrl}/mahoroba_admin/listings/${id}`);
+  if (submit) purgeListingPages(c, id);
   return c.redirect(`/seller/listings?m=${submit ? 'submitted' : 'draft'}`);
 });
 
@@ -361,6 +362,7 @@ seller.post('/seller/listings/:id{[0-9]{1,10}}', async (c) => {
   if (gone.length) c.executionCtx.waitUntil(Promise.all([c.env.IMAGES.delete(gone), ...gone.map((k) => db.prepare('DELETE FROM images WHERE key = ?').bind(k).run())]));
   if (status === 'published' && !wasLive) mailAdmins(c, '新しい出品が公開されました', `出品者: ${s.seller.name}\nタイトル: ${v.title}\n確認: ${cfg(c.env).siteUrl}/mahoroba_admin/listings/${id}`);
   const m = status === 'draft' ? 'draft' : wasLive ? 'updated' : 'submitted';
+  purgeListingPages(c, id);
   return c.redirect(`/seller/listings?m=${m}`);
 });
 
@@ -373,6 +375,7 @@ for (const [path, from, to, m] of [
     const s = await needSeller(c);
     if (s instanceof Response) return s;
     await c.env.DB.prepare('UPDATE listings SET status = ?, updated_at = ? WHERE id = ? AND seller_id = ? AND status = ?').bind(to, nowIso(), Number(c.req.param('id')), s.seller.id, from).run();
+    purgeListingPages(c, Number(c.req.param('id')));
     return c.redirect(`/seller/listings?m=${m}`);
   });
 }
@@ -390,6 +393,7 @@ seller.post('/seller/listings/:id{[0-9]{1,10}}/delete', async (c) => {
     const gone = mine.v.images.map((im) => im.key).filter((k) => !k.startsWith('/'));
     if (gone.length) c.executionCtx.waitUntil(Promise.all([c.env.IMAGES.delete(gone), ...gone.map((k) => db.prepare('DELETE FROM images WHERE key = ?').bind(k).run())]));
   }
+  purgeListingPages(c, id);
   return c.redirect(`/seller/listings${res.meta.changes ? '?m=deleted' : ''}`);
 });
 

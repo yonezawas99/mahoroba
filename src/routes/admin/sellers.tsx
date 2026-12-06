@@ -1,5 +1,6 @@
 // 出品者管理: 一覧 / 追加 / 編集（利用停止・注目の出品者）/ 削除
 import { Hono } from 'hono';
+import { purgeListingPages } from '../site';
 import type { AppEnv } from '../../env';
 import { cfg } from '../../env';
 import { ADMIN_BASE } from '../../lib/auth';
@@ -355,6 +356,7 @@ sellers.post('/:id{[0-9]+}/stop-listings', async (c) => {
   const res = await c.env.DB.prepare("UPDATE listings SET status = 'suspended', review_note = ?, updated_at = ? WHERE seller_id = ? AND status IN ('published','paused')").bind(reason, nowIso(), row.id).run();
   await logAdmin(c, '出品を一括で公開停止', 'seller', row.id, `${res.meta.changes} 件: ${reason}`);
   await notify(c, row.user_id, { kind: 'admin', title: '出品の公開を停止しました', body: `理由: ${reason}\n対象: ${res.meta.changes} 件\nご不明な点は、運営へのメッセージでお問い合わせください。`, link: '/seller/listings' }, { force: true });
+  purgeListingPages(c);
   return back(c, `/sellers/${row.id}`, 'stopped');
 });
 

@@ -1,5 +1,6 @@
 // 出品管理: 一覧（状態タブ・検索）/ 追加 / 編集（公開・公開停止）/ 削除
 import { Hono } from 'hono';
+import { purgeListingPages } from '../site';
 import type { AppEnv } from '../../env';
 import { cfg } from '../../env';
 import { ADMIN_BASE } from '../../lib/auth';
@@ -419,6 +420,7 @@ listings.post('/new', async (c) => {
     .run();
   const id = Number(res.meta.last_row_id);
   await c.env.DB.batch(relationStatements(c.env.DB, id, v, true));
+  purgeListingPages(c, id);
   return back(c, `/listings/${id}`, 'created');
 });
 
@@ -460,6 +462,7 @@ listings.post('/:id{[0-9]+}', async (c) => {
     ).bind(v.seller_id, v.category_id, v.type, v.title, v.description, v.price, v.image_key, JSON.stringify(v.details), v.notes, v.status, v.review_note, v.is_featured, v.featured_order, isDemo, publishedAt, now, id),
     ...relationStatements(c.env.DB, id, v, v.image_key !== row.image_key),
   ]);
+  purgeListingPages(c, id);
   return back(c, `/listings/${id}`, 'saved');
 });
 
