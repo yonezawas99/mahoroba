@@ -72,22 +72,33 @@ export const ColumnListPage: FC<{ conf: Cfg; items: Card[]; category?: ColumnCat
   );
 };
 
-const AuthorBox: FC<{ conf: Cfg; author: Author; label: string }> = ({ conf, author, label }) => {
+/** 書いた人のカード。link = プロフィールのページへのボタンを出す */
+const AuthorBox: FC<{ conf: Cfg; author: Author; label: string; link?: boolean }> = ({ conf, author, label, link }) => {
   const avatar = imageUrl(conf, author.avatar_key);
   return (
-    <aside class="author-box">
-      {avatar ? <img class="author-box__avatar" src={avatar} alt="" loading="lazy" width={160} height={160} /> : <span class="author-box__avatar" />}
-      <div class="author-box__body">
-        <p class="author-box__label">{label}</p>
-        <p class="author-box__name">
-          <a href={`/column/authors/${author.slug}`}>{author.name}</a>
-          {author.reading && <small>（{author.reading}）</small>}
-        </p>
-        {author.title && <p class="author-box__title">{author.title}</p>}
+    <aside class="author-card">
+      <p class="author-card__label">{label}</p>
+      <div class="author-card__head">
+        {avatar ? <img class="author-card__avatar" src={avatar} alt="" loading="lazy" width={160} height={160} /> : <span class="author-card__avatar" />}
+        <div class="author-card__id">
+          <p class="author-card__name">
+            {author.name}
+            {author.reading && <small>{author.reading}</small>}
+          </p>
+          {author.title && <p class="author-card__title">{author.title}</p>}
+        </div>
+      </div>
+      <div class="author-card__bio">
         {author.bio.split(/\n{2,}/).map((p) => (
-          <p class="author-box__bio">{p}</p>
+          <p>{p}</p>
         ))}
       </div>
+      {link && (
+        <a class="btn btn--outline author-card__more" href={`/column/authors/${author.slug}`}>
+          プロフィールと記事を見る
+          <Icon name="chevron-right" />
+        </a>
+      )}
     </aside>
   );
 };
@@ -136,36 +147,6 @@ export const ColumnArticlePage: FC<{ conf: Cfg; d: ColumnData; listings: CardLis
             {catName}
           </a>
           <h1 class="column__title">{col.title}</h1>
-          <div class="column__meta">
-            <a class="column__byline" href={`/column/authors/${author.slug}`}>
-              {imageUrl(conf, author.avatar_key) && <img src={imageUrl(conf, author.avatar_key)!} alt="" width={80} height={80} />}
-              <span>
-                <small>書いた人</small>
-                {author.name}
-              </span>
-            </a>
-            {reviewer && (
-              <a class="column__byline" href={`/column/authors/${reviewer.slug}`}>
-                {imageUrl(conf, reviewer.avatar_key) && <img src={imageUrl(conf, reviewer.avatar_key)!} alt="" width={80} height={80} />}
-                <span>
-                  <small>確認した人</small>
-                  {reviewer.name}
-                </span>
-              </a>
-            )}
-            <p class="column__dates">
-              {col.published_at && (
-                <span>
-                  公開 <time datetime={col.published_at}>{dateJa(col.published_at)}</time>
-                </span>
-              )}
-              {col.modified_at && (
-                <span>
-                  更新 <time datetime={col.modified_at}>{dateJa(col.modified_at)}</time>
-                </span>
-              )}
-            </p>
-          </div>
         </header>
         {cover && (
           <figure class="column__cover">
@@ -212,8 +193,27 @@ export const ColumnArticlePage: FC<{ conf: Cfg; d: ColumnData; listings: CardLis
             ))}
           </section>
         )}
-        <AuthorBox conf={conf} author={author} label="この記事を書いた人" />
-        {reviewer && <AuthorBox conf={conf} author={reviewer} label="内容を確認した人" />}
+        <section class="column-about" aria-labelledby="column-about">
+          <h2 class="column-about__title" id="column-about">
+            この記事について
+          </h2>
+          <p class="column-about__dates">
+            {col.published_at && (
+              <span>
+                公開日 <time datetime={col.published_at}>{dateJa(col.published_at)}</time>
+              </span>
+            )}
+            {col.modified_at && (
+              <span>
+                更新日 <time datetime={col.modified_at}>{dateJa(col.modified_at)}</time>
+              </span>
+            )}
+          </p>
+          <div class="column-about__cards">
+            <AuthorBox conf={conf} author={author} label="この記事を書いた人" link />
+            {reviewer && <AuthorBox conf={conf} author={reviewer} label="内容を確認した人" link />}
+          </div>
+        </section>
       </article>
       {listings.length > 0 && (
         <section class="section column-related" aria-labelledby="column-items">

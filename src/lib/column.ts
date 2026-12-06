@@ -70,8 +70,12 @@ export function renderMarkdown(md: string): { html: string; toc: Toc } {
       i += 2;
       const rows: string[][] = [];
       while (i < lines.length && lines[i].startsWith('|')) rows.push(cells(lines[i++]));
+      // 3 列以上の表は、スマートフォンで 1 行ずつのカードにして読む（td の data-label = 列名）
+      const wide = head.length >= 3;
       out.push(
-        `<div class="table-scroll"><table><thead><tr>${head.map((h) => `<th>${inline(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((x, n) => (n === 0 ? `<th scope="row">${inline(x)}</th>` : `<td>${inline(x)}</td>`)).join('')}</tr>`).join('')}</tbody></table></div>`
+        `<div class="table-scroll${wide ? ' table-scroll--cards' : ''}"><table${wide ? ' class="table-cards"' : ''}><thead><tr>${head.map((h) => `<th scope="col">${inline(h)}</th>`).join('')}</tr></thead><tbody>${rows
+          .map((r) => `<tr>${r.map((x, n) => (n === 0 ? `<th scope="row">${inline(x)}</th>` : `<td data-label="${esc(head[n] ?? '')}">${inline(x)}</td>`)).join('')}</tr>`)
+          .join('')}</tbody></table></div>`
       );
     } else if (/^[-*] /.test(line)) {
       const items: string[] = [];
