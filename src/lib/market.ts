@@ -6,9 +6,9 @@ export type ListingType = (typeof LISTING_TYPES)[number];
 export const TYPE_LABEL: Record<ListingType, string> = { goods: '商品', delivery: '鑑定・納品', session: '実施サービス' };
 export const TYPE_LONG_LABEL: Record<ListingType, string> = { goods: '物販型（商品を発送）', delivery: '納品型サービス（結果を納品）', session: '実施型サービス（実施して完了報告）' };
 
-export const LISTING_STATUSES = ['draft', 'pending', 'published', 'paused', 'rejected', 'suspended'] as const;
+export const LISTING_STATUSES = ['draft', 'published', 'paused', 'suspended'] as const;
 export type ListingStatus = (typeof LISTING_STATUSES)[number];
-export const STATUS_LABEL: Record<ListingStatus, string> = { draft: '下書き', pending: '審査待ち', published: '公開中', paused: '出品停止', rejected: '差し戻し', suspended: '公開停止' };
+export const STATUS_LABEL: Record<ListingStatus, string> = { draft: '下書き', published: '公開中', paused: '出品停止', suspended: '公開停止' };
 
 /** 形式ごとの項目（listings.details の JSON のキーと表示名） */
 export const DETAIL_FIELDS: Record<ListingType, { key: string; label: string }[]> = {

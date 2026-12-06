@@ -25,8 +25,8 @@ export const SellerGuidePage: FC<{ conf: Cfg }> = ({ conf }) => (
         <ol>
           <li>会員登録（無料）をして、メールアドレスを確認します。</li>
           <li>出品者プロフィール（お名前・専門分野・自己紹介）を登録します。</li>
-          <li>商品・サービスを登録して、審査に出します。</li>
-          <li>運営の審査を通ると公開されます。結果は通知とメールでお知らせします。</li>
+          <li>商品・サービスを登録すると、すぐに公開されます。</li>
+          <li>出品ガイドラインに反する出品は、運営が公開を停止することがあります。</li>
         </ol>
         <p>
           <a class="btn btn--primary btn--lg" href="/signup?next=%2Fseller%2Fstart">
@@ -82,7 +82,7 @@ const SellerFields: FC<{ conf: Cfg; v: SellerValues }> = ({ conf, v }) => (
 
 export const SellerStartPage: FC<{ conf: Cfg; me: Member; v: SellerValues; errors?: string[] }> = ({ conf, me, v, errors }) => (
   <AccountLayout conf={conf} me={me} path="/seller/start" title="出品をはじめる" errors={errors}>
-    <p class="note">出品者プロフィールを登録すると、商品・サービスを登録できるようになります。出品は運営の審査を通ったものから公開されます。</p>
+    <p class="note">出品者プロフィールを登録すると、商品・サービスを登録できるようになります。出品は登録するとすぐに公開されます。出品ガイドラインに反する出品は、運営が公開を停止します。</p>
     <form method="post" action="/seller/start" enctype="multipart/form-data" class="form form--narrow">
       <SellerFields conf={conf} v={v} />
       <label class="check">
@@ -137,12 +137,8 @@ export const SellerHomePage: FC<{ conf: Cfg; me: Member; home: SellerHome; notic
         <span>公開中の出品</span>
       </a>
       <a class="tile" href="/seller/listings">
-        <strong>{home.counts.pending || 0}</strong>
-        <span>審査待ち</span>
-      </a>
-      <a class="tile" href="/seller/listings">
-        <strong>{(home.counts.draft || 0) + (home.counts.rejected || 0)}</strong>
-        <span>下書き・差し戻し</span>
+        <strong>{home.counts.draft || 0}</strong>
+        <span>下書き</span>
       </a>
       <div class="tile">
         <strong>{home.favorites}</strong>
@@ -195,7 +191,7 @@ export const SellerListingsPage: FC<{ conf: Cfg; me: Member; rows: MyListing[]; 
                 <span class={`status status--${r.status}`}>{STATUS_LABEL[r.status]}</span>
                 {TYPE_LABEL[r.type]}・{yen(r.price)}・お気に入り {r.favorites}・購入希望 {r.requests}
               </p>
-              {(r.status === 'rejected' || r.status === 'suspended') && r.review_note && <p class="manage-row__note">運営から: {r.review_note}</p>}
+              {r.status === 'suspended' && r.review_note && <p class="manage-row__note">運営から: {r.review_note}</p>}
               <div class="manage-row__actions">
                 <a href={`/seller/listings/${r.id}`}>編集</a>
                 {r.status === 'published' && <a href={`/items/${r.id}`}>ページを見る</a>}
@@ -266,10 +262,9 @@ export const SellerListingFormPage: FC<{ conf: Cfg; me: Member; v: ListingValues
           現在の状態: <span class={`status status--${v.status}`}>{STATUS_LABEL[v.status]}</span>
         </p>
       )}
-      {(v.status === 'rejected' || v.status === 'suspended') && v.review_note && (
+      {v.status === 'suspended' && v.review_note && (
         <div class="alert alert--warn">
           <p>運営からのお知らせ: {v.review_note}</p>
-          {v.status === 'rejected' && <p>内容を直して、もう一度審査に出してください。</p>}
         </div>
       )}
       {locked && (
@@ -277,7 +272,6 @@ export const SellerListingFormPage: FC<{ conf: Cfg; me: Member; v: ListingValues
           この出品は運営が公開を停止しています。再開をご希望の場合は、<a href="/messages/support">運営へのメッセージ</a>でご連絡ください。
         </p>
       )}
-      {v.status === 'published' && <p class="note">公開中の出品は、価格だけの変更ならそのまま反映されます。タイトル・説明・画像などを変えると、もう一度審査を行います（審査中は公開が止まります）。</p>}
       <form method="post" action={action} enctype="multipart/form-data" class="form">
         <Field label="出品形式">
           <input type="text" value={TYPE_LONG_LABEL[v.type]} disabled />
@@ -357,14 +351,14 @@ export const SellerListingFormPage: FC<{ conf: Cfg; me: Member; v: ListingValues
         </Field>
         {!locked && (
           <div class="form__buttons">
-            {v.status === 'published' || v.status === 'paused' || v.status === 'pending' ? (
+            {v.status === 'published' || v.status === 'paused' ? (
               <button class="btn btn--primary btn--lg" type="submit" name="act" value="submit">
                 更新する
               </button>
             ) : (
               <>
                 <button class="btn btn--primary btn--lg" type="submit" name="act" value="submit">
-                  審査に出す
+                  公開する
                 </button>
                 <button class="btn btn--ghost btn--lg" type="submit" name="act" value="draft">
                   下書きとして保存

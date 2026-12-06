@@ -5,7 +5,7 @@ import type { AdminUser } from '../env';
 import { ADMIN_BASE } from '../lib/auth';
 
 export type Flash = { type: 'success' | 'error'; text: string };
-export type NavCounts = { pending: number; reports: number; contacts: number; requests: number; support: number };
+export type NavCounts = { reports: number; contacts: number; requests: number; support: number };
 
 const Icon: FC<{ name: string }> = ({ name }) => (
   <svg class="icon" aria-hidden="true" focusable="false">
@@ -77,10 +77,9 @@ const navItems = (n: NavCounts): NavItem[] => [
     href: '/listings',
     label: '出品',
     icon: 'a-list',
-    badge: n.pending,
     children: [
       { href: '/listings', label: '出品一覧' },
-      { href: '/listings?status=pending', label: '審査待ち', badge: n.pending },
+      { href: '/listings?status=suspended', label: '公開停止中' },
       { href: '/listings/new', label: '新規追加' },
     ],
   },

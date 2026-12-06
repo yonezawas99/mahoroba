@@ -311,7 +311,7 @@ export const SettingsPage: FC<{ conf: Cfg; me: Member; notice?: string; errors?:
       <form method="post" action="/account/notify" class="form form--narrow">
         <label class="check">
           <input type="checkbox" name="mail_notify" value="1" checked={!!me.mail_notify} />
-          <span>メッセージ・購入希望・審査結果の通知をメールでも受け取る</span>
+          <span>メッセージ・購入希望・運営からの連絡の通知をメールでも受け取る</span>
         </label>
         <p class="field__hint">止めても、サイト内の「通知」には届きます。登録の確認など大切なご連絡はメールでお送りします。</p>
         <button class="btn btn--primary" type="submit">

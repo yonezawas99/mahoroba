@@ -12,7 +12,7 @@ import { PER_PAGE, adminPage, back, beforeOf, flag, int, likeEscape, str, upload
 
 export const sellers = new Hono<AppEnv>();
 
-type Seller = { id: number; user_id: number | null; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null; status: 'active' | 'suspended'; is_featured: number; featured_order: number; is_demo: number; is_managed: number; theme: string; suspended_reason: string; admin_note: string; created_at: string };
+type Seller = { id: number; user_id: number | null; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null; status: 'active' | 'suspended'; is_featured: number; featured_order: number; is_demo: number; is_managed: number; theme: string; suspended_reason: string; admin_note: string; listing_limit: number; daily_limit: number; listing_blocked: number; listing_blocked_reason: string; created_at: string };
 
 sellers.get('/', async (c) => {
   const q = (c.req.query('q') || '').trim().slice(0, 80);
@@ -104,9 +104,9 @@ sellers.get('/', async (c) => {
   );
 });
 
-type Values = Pick<Seller, 'name' | 'reading' | 'specialty' | 'bio' | 'avatar_key' | 'status' | 'is_featured' | 'featured_order' | 'is_managed' | 'theme' | 'suspended_reason' | 'admin_note'>;
-type Stats = { id: number; user_id: number | null; user_email: string | null; listings: number; published: number; pending: number; requests: number; open_requests: number; favorites: number; created_at: string };
-const BLANK: Values = { name: '', reading: '', specialty: '', bio: '', avatar_key: null, status: 'active', is_featured: 0, featured_order: 0, is_managed: 1, theme: 'fuji', suspended_reason: '', admin_note: '' };
+type Values = Pick<Seller, 'name' | 'reading' | 'specialty' | 'bio' | 'avatar_key' | 'status' | 'is_featured' | 'featured_order' | 'is_managed' | 'theme' | 'suspended_reason' | 'admin_note' | 'listing_limit' | 'daily_limit' | 'listing_blocked' | 'listing_blocked_reason'>;
+type Stats = { id: number; user_id: number | null; user_email: string | null; listings: number; published: number; recent: number; requests: number; open_requests: number; favorites: number; created_at: string };
+const BLANK: Values = { name: '', reading: '', specialty: '', bio: '', avatar_key: null, status: 'active', is_featured: 0, featured_order: 0, is_managed: 1, theme: 'fuji', suspended_reason: '', admin_note: '', listing_limit: 50, daily_limit: 10, listing_blocked: 0, listing_blocked_reason: '' };
 
 const formPage = (c: C, title: string, action: string, v: Values, errors?: string[], stats?: Stats) =>
   adminPage(
@@ -169,7 +169,7 @@ const formPage = (c: C, title: string, action: string, v: Values, errors?: strin
               <dd>{stats.user_id ? <a href={`${ADMIN_BASE}/users/${stats.user_id}`}>{stats.user_email}</a> : '運営が作成（会員なし）'}</dd>
               <dt>出品</dt>
               <dd>
-                <a href={`${ADMIN_BASE}/listings?seller=${stats.id}`}>{stats.listings} 件</a>（公開中 {stats.published}・審査待ち {stats.pending}）
+                <a href={`${ADMIN_BASE}/listings?seller=${stats.id}`}>{stats.listings} 件</a>（公開中 {stats.published}・24 時間以内の出品 {stats.recent}）
               </dd>
               <dt>購入希望</dt>
               <dd>
@@ -182,6 +182,35 @@ const formPage = (c: C, title: string, action: string, v: Values, errors?: strin
             </dl>
           </section>
         )}
+        <section class="panel">
+          <h2 class="panel__title">出品の制限</h2>
+          <label class="check">
+            <input type="checkbox" name="listing_blocked" value="1" checked={!!v.listing_blocked} />
+            新しい出品を止める
+          </label>
+          <p class="hint">公開中の出品はそのまま残り、新しい出品と下書きの公開ができなくなります。</p>
+          <Row label="止める理由" hint="止めるときは必ず書きます。出品者に通知とメールで伝えます。">
+            <textarea name="listing_blocked_reason" rows={2} maxlength={300}>
+              {v.listing_blocked_reason}
+            </textarea>
+          </Row>
+          <Row label="出品数の上限" hint="下書きを含む合計。">
+            <input type="number" name="listing_limit" value={v.listing_limit} min={0} max={10000} class="input--num" />
+          </Row>
+          <Row label="24 時間に出品できる件数">
+            <input type="number" name="daily_limit" value={v.daily_limit} min={0} max={1000} class="input--num" />
+          </Row>
+          {stats && stats.published > 0 && (
+            <>
+              <Row label="出品の一括停止" hint="この出品者の公開中・出品停止の出品を、すべて「公開停止」にします。理由は出品者に伝えます。">
+                <textarea name="bulk_reason" rows={2} maxlength={300}></textarea>
+              </Row>
+              <button type="submit" class="btn btn--danger btn--block" formaction={`${ADMIN_BASE}/sellers/${stats.id}/stop-listings`} formnovalidate data-confirm="この出品者の出品をすべて公開停止にします。よろしいですか？">
+                出品をすべて公開停止にする
+              </button>
+            </>
+          )}
+        </section>
         <section class="panel">
           <h2 class="panel__title">運用</h2>
           <label class="check">
@@ -236,8 +265,14 @@ async function readForm(c: C, b: Body, current: Seller | null): Promise<{ v: Val
     theme: themeOf(str(b, 'theme', 20)),
     suspended_reason: str(b, 'suspended_reason', 300),
     admin_note: str(b, 'admin_note', 2000),
+    listing_limit: Math.min(10000, Math.max(0, int(b, 'listing_limit', 50))),
+    daily_limit: Math.min(1000, Math.max(0, int(b, 'daily_limit', 10))),
+    listing_blocked: flag(b, 'listing_blocked'),
+    listing_blocked_reason: str(b, 'listing_blocked_reason', 300),
   };
   if (v.status === 'active') v.suspended_reason = '';
+  if (!v.listing_blocked) v.listing_blocked_reason = '';
+  if (v.listing_blocked && !v.listing_blocked_reason) errors.push('新しい出品を止めるときは理由を書いてください');
   if (!v.name) errors.push('出品者名を入力してください');
   if (v.status === 'suspended' && !v.suspended_reason) errors.push('利用停止にするときは理由を書いてください');
   if (!errors.length) {
@@ -252,8 +287,8 @@ sellers.get('/new', (c) => formPage(c, '出品者を追加', '/sellers/new', BLA
 sellers.post('/new', async (c) => {
   const { v, errors } = await readForm(c, (await c.req.parseBody()) as Body, null);
   if (errors.length) return formPage(c, '出品者を追加', '/sellers/new', v, errors);
-  const res = await c.env.DB.prepare('INSERT INTO sellers (name, reading, specialty, bio, avatar_key, status, is_featured, featured_order, is_managed, theme, suspended_reason, admin_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order, v.is_managed, v.theme, v.suspended_reason, v.admin_note)
+  const res = await c.env.DB.prepare('INSERT INTO sellers (name, reading, specialty, bio, avatar_key, status, is_featured, featured_order, is_managed, theme, suspended_reason, admin_note, listing_limit, daily_limit, listing_blocked, listing_blocked_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order, v.is_managed, v.theme, v.suspended_reason, v.admin_note, v.listing_limit, v.daily_limit, v.listing_blocked, v.listing_blocked_reason)
     .run();
   return back(c, `/sellers/${res.meta.last_row_id}`, 'created');
 });
@@ -265,13 +300,13 @@ const stats = async (db: D1Database, id: number): Promise<Stats | undefined> =>
       `SELECT s.id, s.user_id, u.email AS user_email, s.created_at,
               (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id) AS listings,
               (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id AND l.status = 'published') AS published,
-              (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id AND l.status = 'pending') AS pending,
+              (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id AND l.created_at > ?) AS recent,
               (SELECT COUNT(*) FROM purchase_requests r WHERE r.seller_id = s.id) AS requests,
               (SELECT COUNT(*) FROM purchase_requests r WHERE r.seller_id = s.id AND r.status IN ('requested','accepted','in_progress','delivered')) AS open_requests,
               (SELECT COUNT(*) FROM favorites f JOIN listings l ON l.id = f.listing_id WHERE l.seller_id = s.id) AS favorites
          FROM sellers s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?`
     )
-    .bind(id)
+    .bind(new Date(Date.now() - 86400000).toISOString(), id)
     .first<Stats>()) ?? undefined;
 
 sellers.get('/:id{[0-9]+}', async (c) => {
@@ -284,9 +319,20 @@ sellers.post('/:id{[0-9]+}', async (c) => {
   if (!row) return back(c, '/sellers', 'notfound');
   const { v, errors } = await readForm(c, (await c.req.parseBody()) as Body, row);
   if (errors.length) return formPage(c, '出品者を編集', `/sellers/${row.id}`, v, errors, await stats(c.env.DB, row.id));
-  await c.env.DB.prepare('UPDATE sellers SET name = ?, reading = ?, specialty = ?, bio = ?, avatar_key = ?, status = ?, is_featured = ?, featured_order = ?, is_managed = ?, theme = ?, suspended_reason = ?, admin_note = ?, updated_at = ? WHERE id = ?')
-    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order, v.is_managed, v.theme, v.suspended_reason, v.admin_note, nowIso(), row.id)
+  await c.env.DB.prepare('UPDATE sellers SET name = ?, reading = ?, specialty = ?, bio = ?, avatar_key = ?, status = ?, is_featured = ?, featured_order = ?, is_managed = ?, theme = ?, suspended_reason = ?, admin_note = ?, listing_limit = ?, daily_limit = ?, listing_blocked = ?, listing_blocked_reason = ?, updated_at = ? WHERE id = ?')
+    .bind(v.name, v.reading, v.specialty, v.bio, v.avatar_key, v.status, v.is_featured, v.featured_order, v.is_managed, v.theme, v.suspended_reason, v.admin_note, v.listing_limit, v.daily_limit, v.listing_blocked, v.listing_blocked_reason, nowIso(), row.id)
     .run();
+  // 新規出品の停止・上限の変更も記録する
+  if (v.listing_blocked !== row.listing_blocked) {
+    if (v.listing_blocked) {
+      await logAdmin(c, '新規出品を停止', 'seller', row.id, v.listing_blocked_reason);
+      await notify(c, row.user_id, { kind: 'admin', title: '新しい出品を停止しました', body: `理由: ${v.listing_blocked_reason}\n公開中の出品はそのまま表示されます。ご不明な点は、運営へのメッセージでお問い合わせください。`, link: '/messages/support' }, { force: true });
+    } else {
+      await logAdmin(c, '新規出品の停止を解除', 'seller', row.id);
+      await notify(c, row.user_id, { kind: 'admin', title: '新しい出品ができるようになりました', body: '出品の停止を解除しました。', link: '/seller/listings' });
+    }
+  }
+  if (v.listing_limit !== row.listing_limit || v.daily_limit !== row.daily_limit) await logAdmin(c, '出品の上限を変更', 'seller', row.id, `合計 ${v.listing_limit} 件・24 時間 ${v.daily_limit} 件`);
   // 状態が変わったときは記録し、会員の出品者には知らせる
   if (v.status !== row.status) {
     if (v.status === 'suspended') {
@@ -298,6 +344,18 @@ sellers.post('/:id{[0-9]+}', async (c) => {
     }
   }
   return back(c, `/sellers/${row.id}`, 'saved');
+});
+
+// 出品の一括停止（大量出品・ルール違反への対応）。編集フォーム内のボタンから送られる
+sellers.post('/:id{[0-9]+}/stop-listings', async (c) => {
+  const row = await find(c.env.DB, Number(c.req.param('id')));
+  if (!row) return back(c, '/sellers', 'notfound');
+  const reason = str((await c.req.parseBody()) as Body, 'bulk_reason', 300);
+  if (!reason) return back(c, `/sellers/${row.id}`, 'reason');
+  const res = await c.env.DB.prepare("UPDATE listings SET status = 'suspended', review_note = ?, updated_at = ? WHERE seller_id = ? AND status IN ('published','paused')").bind(reason, nowIso(), row.id).run();
+  await logAdmin(c, '出品を一括で公開停止', 'seller', row.id, `${res.meta.changes} 件: ${reason}`);
+  await notify(c, row.user_id, { kind: 'admin', title: '出品の公開を停止しました', body: `理由: ${reason}\n対象: ${res.meta.changes} 件\nご不明な点は、運営へのメッセージでお問い合わせください。`, link: '/seller/listings' }, { force: true });
+  return back(c, `/sellers/${row.id}`, 'stopped');
 });
 
 sellers.post('/:id{[0-9]+}/delete', async (c) => {

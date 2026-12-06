@@ -5,7 +5,7 @@ import type { TopData } from '../../lib/market';
 import { CategoryCard, Icon, Logo, ProductCard, SearchBar, SectionHeading, SellerCard, SiteLayout, WishCategoryCard } from './parts';
 
 const SAFETY = [
-  { icon: 'shield', title: '出品の審査', text: '出品内容は公開前に運営が確認します。効果の保証や不安をあおる表現は掲載できません。', href: '/safety' },
+  { icon: 'shield', title: '出品の確認', text: '運営が出品内容を確認し、ルールに反するものは公開を停止します。効果の保証や不安をあおる表現は掲載できません。', href: '/safety' },
   { icon: 'document', title: 'ガイドライン', text: '出品と取引のルールを定め、安心して利用できる場を保ちます。', href: '/guidelines' },
   { icon: 'headset', title: 'お問い合わせ・通報', text: '気になる出品や困りごとは、通報とお問い合わせからお知らせください。', href: '/contact' },
 ];

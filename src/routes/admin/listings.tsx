@@ -1,4 +1,4 @@
-// 出品管理: 一覧（状態タブ・検索）/ 追加 / 編集（審査: 公開・差し戻し・公開停止）/ 削除
+// 出品管理: 一覧（状態タブ・検索）/ 追加 / 編集（公開・公開停止）/ 削除
 import { Hono } from 'hono';
 import type { AppEnv } from '../../env';
 import { cfg } from '../../env';
@@ -274,7 +274,7 @@ async function formPage(c: C, title: string, action: string, v: FormValues, exis
 
       <aside class="edit-layout__side">
         <section class="panel">
-          <h2 class="panel__title">公開・審査</h2>
+          <h2 class="panel__title">公開</h2>
           <Row label="状態">
             <select name="status">
               {LISTING_STATUSES.map((s) => (
@@ -284,7 +284,7 @@ async function formPage(c: C, title: string, action: string, v: FormValues, exis
               ))}
             </select>
           </Row>
-          <Row label="運営メモ" hint="差し戻し・公開停止の理由を書きます（出品者に伝える内容）。">
+          <Row label="運営メモ" hint="公開停止にするときは理由を必ず書きます（出品者に通知とメールで伝える内容）。">
             <textarea name="review_note" rows={4} maxlength={1000}>
               {v.review_note}
             </textarea>
@@ -390,7 +390,7 @@ async function readForm(c: C, b: Body, current: Listing | null): Promise<{ v: Fo
   ]);
   if (!seller.results.length) errors.push('出品者を選択してください');
   if (!cat.results.length) errors.push('カテゴリーを選択してください');
-  if ((v.status === 'rejected' || v.status === 'suspended') && !v.review_note) errors.push('差し戻し・公開停止にするときは運営メモに理由を書いてください');
+  if (v.status === 'suspended' && !v.review_note) errors.push('公開停止にするときは運営メモに理由を書いてください');
   if (!errors.length) {
     const key = await uploadIfAny(c, b, 'image', errors);
     if (key) v.image_key = key;
@@ -439,17 +439,15 @@ listings.post('/:id{[0-9]+}', async (c) => {
   const body = (await c.req.parseBody()) as Body;
   const { v, errors } = await readForm(c, body, row);
   if (errors.length) return formPage(c, '出品を編集', `/listings/${id}`, v, row, errors);
-  // 審査の結果（公開・差し戻し・公開停止）は記録し、会員の出品者に知らせる
-  if (v.status !== row.status && (v.status === 'published' || v.status === 'rejected' || v.status === 'suspended')) {
+  // 公開停止と、その解除は記録し、会員の出品者に知らせる
+  if (v.status !== row.status && (v.status === 'suspended' || row.status === 'suspended')) {
     const owner = await c.env.DB.prepare('SELECT user_id FROM sellers WHERE id = ?').bind(v.seller_id).first<{ user_id: number | null }>();
-    await logAdmin(c, `出品を${STATUS_LABEL[v.status]}に`, 'listing', id, v.review_note || v.title);
+    await logAdmin(c, v.status === 'suspended' ? '出品を公開停止' : `出品の公開停止を解除（${STATUS_LABEL[v.status]}）`, 'listing', id, v.status === 'suspended' ? v.review_note : v.title);
     const note =
-      v.status === 'published'
-        ? { title: `「${v.title}」が公開されました`, body: '審査が完了し、サイトに公開されました。', link: `/items/${id}` }
-        : v.status === 'rejected'
-          ? { title: `「${v.title}」は差し戻しになりました`, body: `運営から: ${v.review_note}\n内容を直して、もう一度審査に出してください。`, link: `/seller/listings/${id}` }
-          : { title: `「${v.title}」の公開を停止しました`, body: `運営から: ${v.review_note}`, link: `/seller/listings/${id}` };
-    await notify(c, owner?.user_id, { kind: 'review', ...note });
+      v.status === 'suspended'
+        ? { title: `「${v.title}」の公開を停止しました`, body: `運営から: ${v.review_note}`, link: `/seller/listings/${id}` }
+        : { title: `「${v.title}」の公開停止を解除しました`, body: `現在の状態: ${STATUS_LABEL[v.status]}`, link: `/seller/listings/${id}` };
+    await notify(c, owner?.user_id, { kind: 'review', ...note }, { force: v.status === 'suspended' });
   }
   const isDemo = flag(body, 'is_demo');
   const now = nowIso();

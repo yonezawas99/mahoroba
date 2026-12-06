@@ -26,20 +26,20 @@ const FLASH: Record<string, Flash> = {
   loggedout: { type: 'success', text: 'すべての端末からログアウトさせました。' },
   empty: { type: 'error', text: '内容を入力してください。' },
   reason: { type: 'error', text: '理由を入力してください。' },
+  stopped: { type: 'success', text: '公開中の出品をすべて公開停止にしました。' },
   notfound: { type: 'error', text: '対象が見つかりません。' },
 };
 
 async function navCounts(db: D1Database): Promise<NavCounts> {
   const row = await db
     .prepare(
-      `SELECT (SELECT COUNT(*) FROM listings WHERE status = 'pending') AS pending,
-              (SELECT COUNT(*) FROM reports  WHERE status = 'open')    AS reports,
+      `SELECT (SELECT COUNT(*) FROM reports  WHERE status = 'open')    AS reports,
               (SELECT COUNT(*) FROM contacts WHERE status = 'open')    AS contacts,
               (SELECT COUNT(*) FROM purchase_requests WHERE status = 'requested') AS requests,
               (SELECT COUNT(*) FROM users WHERE support_pending = 1) AS support`
     )
     .first<NavCounts>();
-  return row ?? { pending: 0, reports: 0, contacts: 0, requests: 0, support: 0 };
+  return row ?? { reports: 0, contacts: 0, requests: 0, support: 0 };
 }
 
 export type PageOpts = { errors?: string[]; status?: 200 | 400 | 404; action?: { href: string; label: string } };

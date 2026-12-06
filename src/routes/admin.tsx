@@ -86,9 +86,10 @@ const dashboard = async (c: C) => {
   const d1 = new Date(Date.now() - 86400000).toISOString();
   const d7 = new Date(Date.now() - 7 * 86400000).toISOString();
   const d30 = new Date(Date.now() - 30 * 86400000).toISOString();
-  const [nQ, periodQ, statusQ, reqQ, userQ, pendingQ, topQ] = await db.batch([
+  const [nQ, periodQ, statusQ, reqQ, userQ, pendingQ, busyQ, topQ] = await db.batch([
     db.prepare(
-      `SELECT (SELECT COUNT(*) FROM listings WHERE status = 'pending')   AS pending,
+      `SELECT (SELECT COUNT(*) FROM listings WHERE status = 'suspended') AS stopped,
+              (SELECT COUNT(*) FROM sellers WHERE listing_blocked = 1)   AS blocked,
               (SELECT COUNT(*) FROM listings WHERE status = 'published') AS published,
               (SELECT COUNT(*) FROM listings WHERE is_demo = 1)          AS demo,
               (SELECT COUNT(*) FROM sellers)                             AS sellers,
@@ -113,7 +114,10 @@ const dashboard = async (c: C) => {
     db.prepare('SELECT status, COUNT(*) AS n FROM listings GROUP BY status'),
     db.prepare('SELECT r.id, r.status, r.created_at, l.title, u.display_name AS buyer_name, s.name AS seller_name, s.is_managed FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id JOIN sellers s ON s.id = r.seller_id ORDER BY r.id DESC LIMIT 6'),
     db.prepare('SELECT u.id, u.email, u.display_name, u.email_verified_at, u.created_at FROM users u WHERE u.deleted_at IS NULL ORDER BY u.id DESC LIMIT 6'),
-    db.prepare("SELECT l.id, l.title, l.updated_at, s.name AS seller_name FROM listings l JOIN sellers s ON s.id = l.seller_id WHERE l.status = 'pending' ORDER BY l.updated_at LIMIT 6"),
+    // 審査なしで公開されるため、会員の出品のうち最近公開・更新されたものを確認用に出す
+    db.prepare("SELECT l.id, l.title, l.updated_at, s.name AS seller_name FROM listings l JOIN sellers s ON s.id = l.seller_id WHERE l.status = 'published' AND s.is_managed = 0 ORDER BY l.updated_at DESC LIMIT 10"),
+    // 24 時間の出品が多い出品者（大量出品の確認用）
+    db.prepare('SELECT s.id, s.name, s.listing_blocked, COUNT(*) AS n FROM listings l JOIN sellers s ON s.id = l.seller_id WHERE l.created_at > ? GROUP BY s.id ORDER BY n DESC, s.id DESC LIMIT 6').bind(d1),
     db.prepare(
       `SELECT l.id, l.title, s.name AS seller_name, (SELECT COUNT(*) FROM favorites f WHERE f.listing_id = l.id) AS favorites, (SELECT COUNT(*) FROM purchase_requests r WHERE r.listing_id = l.id) AS requests
          FROM listings l JOIN sellers s ON s.id = l.seller_id WHERE l.status = 'published' ORDER BY requests DESC, favorites DESC, l.id DESC LIMIT 6`
@@ -125,9 +129,9 @@ const dashboard = async (c: C) => {
   const requests = reqQ.results as { id: number; status: string; created_at: string; title: string; buyer_name: string; seller_name: string; is_managed: number }[];
   const newUsers = userQ.results as { id: number; email: string; display_name: string; email_verified_at: string | null; created_at: string }[];
   const pending = pendingQ.results as { id: number; title: string; updated_at: string; seller_name: string }[];
+  const busy = busyQ.results as { id: number; name: string; listing_blocked: number; n: number }[];
   const top = topQ.results as { id: number; title: string; seller_name: string; favorites: number; requests: number }[];
   const todo = [
-    { label: '審査待ちの出品', value: n.pending ?? 0, href: '/listings?status=pending' },
     { label: '新しい購入希望', value: n.requests ?? 0, href: '/requests?status=requested' },
     { label: '未返信のメッセージ', value: n.support ?? 0, href: '/messages' },
     { label: '未対応の通報', value: n.reports ?? 0, href: '/reports' },
@@ -232,7 +236,7 @@ const dashboard = async (c: C) => {
         </section>
 
         <section class="panel">
-          <h2 class="panel__title">審査待ちの出品（古い順）</h2>
+          <h2 class="panel__title">会員の出品（公開中・更新の新しい順）</h2>
           {pending.length ? (
             <ul class="dash-list">
               {pending.map((l) => (
@@ -245,8 +249,30 @@ const dashboard = async (c: C) => {
               ))}
             </ul>
           ) : (
-            <p class="empty">審査待ちはありません。</p>
+            <p class="empty">会員の出品はまだありません。</p>
           )}
+          <p class="hint">
+            問題のある出品は、編集画面で状態を「公開停止」にします。公開停止中 {n.stopped ?? 0} 件・新規出品を止めている出品者 {n.blocked ?? 0} 名
+          </p>
+        </section>
+
+        <section class="panel">
+          <h2 class="panel__title">24 時間の出品が多い出品者</h2>
+          {busy.length ? (
+            <ul class="dash-list">
+              {busy.map((s) => (
+                <li>
+                  <a href={`${ADMIN_BASE}/sellers/${s.id}`}>{s.name}</a>
+                  <small>
+                    {s.n} 件{s.listing_blocked ? '・新規出品を停止中' : ''}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p class="empty">24 時間以内の出品はありません。</p>
+          )}
+          <p class="hint">出品者の編集画面で、新規出品の停止・上限の変更・出品の一括停止ができます。</p>
         </section>
 
         <section class="panel">

@@ -41,14 +41,12 @@ seller.use('*', originGuard);
 
 type MultiBody = Record<string, string | File | (string | File)[]>;
 const MEMBER_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_LISTINGS = 50;
 const NOTICE: Record<string, string> = {
   ...MEMBER_NOTICE,
   registered: '出品者として登録しました。さっそく出品してみましょう。',
   draft: '下書きとして保存しました。',
-  submitted: '審査に出しました。結果は通知とメールでお知らせします。',
+  submitted: '公開しました。',
   updated: '更新しました。',
-  review: '内容を変更したため、もう一度審査を行います。結果は通知とメールでお知らせします。',
   paused: '出品を止めました。',
   resumed: '出品を再開しました。',
   deleted: '削除しました。',
@@ -62,14 +60,17 @@ function mailAdmins(c: C, subject: string, text: string) {
   c.executionCtx.waitUntil(adminEmails(c.env.DB).then((to) => (to.length ? sendMail(c.env, { to, subject: `【${conf.siteName} 管理】${subject}`, text: `${text}\n\n${conf.siteUrl}/mahoroba_admin` }) : null)));
 }
 
-type SellerRow = SellerValues & { id: number; status: 'active' | 'suspended'; suspended_reason: string };
+type SellerRow = SellerValues & { id: number; status: 'active' | 'suspended'; suspended_reason: string; listing_limit: number; daily_limit: number; listing_blocked: number; listing_blocked_reason: string };
+
+/** 新しい出品を止められているときの案内 */
+const blockedText = (s: SellerRow) => `運営が新しい出品を止めています。${s.listing_blocked_reason ? `理由: ${s.listing_blocked_reason}` : ''}`;
 
 /** 出品者メニュー用。未ログイン → ログイン、未登録 → 登録画面、利用停止 → 案内 */
 async function needSeller(c: C): Promise<{ me: Member; seller: SellerRow } | Response> {
   const me = await need(c);
   if (me instanceof Response) return me;
   if (!me.seller_id) return c.redirect('/seller/start');
-  const row = await c.env.DB.prepare('SELECT id, name, reading, specialty, bio, avatar_key, theme, status, suspended_reason FROM sellers WHERE id = ? AND user_id = ?').bind(me.seller_id, me.id).first<SellerRow>();
+  const row = await c.env.DB.prepare('SELECT id, name, reading, specialty, bio, avatar_key, theme, status, suspended_reason, listing_limit, daily_limit, listing_blocked, listing_blocked_reason FROM sellers WHERE id = ? AND user_id = ?').bind(me.seller_id, me.id).first<SellerRow>();
   if (!row) return c.redirect('/seller/start');
   if (row.status !== 'active') return page(c, <SellerSuspendedPage conf={cfg(c.env)} me={me} reason={row.suspended_reason} />, 403);
   return { me, seller: row };
@@ -165,10 +166,14 @@ seller.get('/seller/listings', async (c) => {
             (SELECT COUNT(*) FROM purchase_requests r WHERE r.listing_id = l.id) AS requests
        FROM listings l WHERE l.seller_id = ? ORDER BY l.id DESC LIMIT ?`
   )
-    .bind(s.seller.id, MAX_LISTINGS)
+    .bind(s.seller.id, LIST_MAX)
     .all<MyListing>();
-  return page(c, <SellerListingsPage conf={cfg(c.env)} me={s.me} rows={results} notice={notice(c)} errors={c.req.query('e') === 'limit' ? [`出品できるのは ${MAX_LISTINGS} 件までです。`] : undefined} />);
+  const e = c.req.query('e');
+  const errors = e === 'limit' ? [`出品できるのは ${s.seller.listing_limit} 件までです。不要な出品を削除するか、運営へのメッセージでご相談ください。`] : e === 'daily' ? [`新しく出品できるのは 24 時間に ${s.seller.daily_limit} 件までです。時間をおいてからお試しください。`] : e === 'blocked' ? [blockedText(s.seller)] : s.seller.listing_blocked ? [blockedText(s.seller)] : undefined;
+  return page(c, <SellerListingsPage conf={cfg(c.env)} me={s.me} rows={results} notice={notice(c)} errors={errors} />);
 });
+
+const LIST_MAX = 200;
 
 type ListingRow = { id: number; type: ListingType; title: string; category_id: number; price: number; description: string; notes: string; details: string; status: ListingStatus; review_note: string; image_key: string | null };
 
@@ -295,20 +300,26 @@ seller.post('/seller/listings/new', async (c) => {
   const type = c.req.query('type') || '';
   if (!isType(type)) return c.redirect('/seller/listings/new');
   const db = c.env.DB;
-  const count = await db.prepare('SELECT COUNT(*) AS n FROM listings WHERE seller_id = ?').bind(s.seller.id).first<{ n: number }>();
-  if ((count?.n ?? 0) >= MAX_LISTINGS) return c.redirect('/seller/listings?e=limit');
+  // 大量出品への対策: 運営による停止・出品数の上限・24 時間あたりの上限
+  if (s.seller.listing_blocked) return c.redirect('/seller/listings?e=blocked');
+  const count = await db
+    .prepare('SELECT COUNT(*) AS n, COALESCE(SUM(created_at > ?), 0) AS recent FROM listings WHERE seller_id = ?')
+    .bind(new Date(Date.now() - 86400000).toISOString(), s.seller.id)
+    .first<{ n: number; recent: number }>();
+  if ((count?.n ?? 0) >= s.seller.listing_limit) return c.redirect('/seller/listings?e=limit');
+  if ((count?.recent ?? 0) >= s.seller.daily_limit) return c.redirect('/seller/listings?e=daily');
   const b = (await c.req.parseBody({ all: true })) as MultiBody;
   const submit = str(b as Record<string, string | File>, 'act', 10) !== 'draft';
   const { v, errors } = await readListing(c, b, type, null, submit);
   if (errors.length) return formPage(c, s.me, v, errors);
   const now = nowIso();
   const res = await db
-    .prepare('INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(s.seller.id, v.category_id, v.type, v.title, v.description, v.price, v.images[0]?.key ?? null, JSON.stringify(v.details), v.notes, submit ? 'pending' : 'draft', now, now)
+    .prepare('INSERT INTO listings (seller_id, category_id, type, title, description, price, image_key, details, notes, status, published_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(s.seller.id, v.category_id, v.type, v.title, v.description, v.price, v.images[0]?.key ?? null, JSON.stringify(v.details), v.notes, submit ? 'published' : 'draft', submit ? now : null, now, now)
     .run();
   const id = Number(res.meta.last_row_id);
   await db.batch(relationStatements(db, id, v));
-  if (submit) mailAdmins(c, '審査待ちの出品があります', `出品者: ${s.seller.name}\nタイトル: ${v.title}`);
+  if (submit) mailAdmins(c, '新しい出品が公開されました', `出品者: ${s.seller.name}\nタイトル: ${v.title}\n確認: ${cfg(c.env).siteUrl}/mahoroba_admin/listings/${id}`);
   return c.redirect(`/seller/listings?m=${submit ? 'submitted' : 'draft'}`);
 });
 
@@ -329,29 +340,31 @@ seller.post('/seller/listings/:id{[0-9]{1,10}}', async (c) => {
   const { row } = mine;
   if (row.status === 'suspended') return formPage(c, s.me, mine.v, ['この出品は運営が公開を停止しているため、変更できません。']);
   const b = (await c.req.parseBody({ all: true })) as MultiBody;
-  const wasLive = row.status === 'published' || row.status === 'paused' || row.status === 'pending';
+  const wasLive = row.status === 'published' || row.status === 'paused';
   const submit = wasLive || str(b as Record<string, string | File>, 'act', 10) !== 'draft';
-  const { v, errors, removed, imagesChanged } = await readListing(c, b, row.type, mine.v, submit);
+  // 新しい出品を止められている間は、下書きを公開にできない
+  if (submit && !wasLive && s.seller.listing_blocked) return formPage(c, s.me, mine.v, [blockedText(s.seller)]);
+  const { v, errors, removed } = await readListing(c, b, row.type, mine.v, submit);
   if (errors.length) return formPage(c, s.me, v, errors);
   const details = JSON.stringify(v.details);
-  // 公開中・停止中の出品は、価格以外を変えたら審査に戻す
-  const contentChanged = imagesChanged || v.title !== row.title || v.description !== row.description || v.notes !== row.notes || details !== row.details || v.category_id !== row.category_id;
-  const status: ListingStatus = !submit ? 'draft' : row.status === 'published' || row.status === 'paused' ? (contentChanged ? 'pending' : row.status) : 'pending';
+  // 審査は行わない。公開中・停止中はそのまま、下書きは公開になる
+  const status: ListingStatus = !submit ? 'draft' : wasLive ? row.status : 'published';
+  const now = nowIso();
   await db.batch([
     db
-      .prepare('UPDATE listings SET category_id = ?, title = ?, description = ?, price = ?, image_key = ?, details = ?, notes = ?, status = ?, updated_at = ? WHERE id = ? AND seller_id = ?')
-      .bind(v.category_id, v.title, v.description, v.price, v.images[0]?.key ?? null, details, v.notes, status, nowIso(), id, s.seller.id),
+      .prepare('UPDATE listings SET category_id = ?, title = ?, description = ?, price = ?, image_key = ?, details = ?, notes = ?, status = ?, published_at = COALESCE(published_at, ?), updated_at = ? WHERE id = ? AND seller_id = ?')
+      .bind(v.category_id, v.title, v.description, v.price, v.images[0]?.key ?? null, details, v.notes, status, status === 'published' ? now : null, now, id, s.seller.id),
     ...relationStatements(db, id, v),
   ]);
   // 外した画像は R2 からも消す（サイト同梱のサンプル画像は対象外）
   const gone = removed.map((r) => r.key).filter((k) => !k.startsWith('/'));
   if (gone.length) c.executionCtx.waitUntil(Promise.all([c.env.IMAGES.delete(gone), ...gone.map((k) => db.prepare('DELETE FROM images WHERE key = ?').bind(k).run())]));
-  if (status === 'pending' && row.status !== 'pending') mailAdmins(c, '審査待ちの出品があります', `出品者: ${s.seller.name}\nタイトル: ${v.title}`);
-  const m = status === 'draft' ? 'draft' : status === 'pending' ? (wasLive && row.status !== 'pending' ? 'review' : row.status === 'pending' ? 'updated' : 'submitted') : 'updated';
+  if (status === 'published' && !wasLive) mailAdmins(c, '新しい出品が公開されました', `出品者: ${s.seller.name}\nタイトル: ${v.title}\n確認: ${cfg(c.env).siteUrl}/mahoroba_admin/listings/${id}`);
+  const m = status === 'draft' ? 'draft' : wasLive ? 'updated' : 'submitted';
   return c.redirect(`/seller/listings?m=${m}`);
 });
 
-// 出品を止める / 再開する（審査を通った出品だけが行き来できる）
+// 出品を止める / 再開する（公開したことのある出品だけが行き来できる）
 for (const [path, from, to, m] of [
   ['pause', 'published', 'paused', 'paused'],
   ['resume', 'paused', 'published', 'resumed'],
