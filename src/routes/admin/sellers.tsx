@@ -195,10 +195,10 @@ const formPage = (c: C, title: string, action: string, v: Values, errors?: strin
             </textarea>
           </Row>
           <Row label="出品数の上限" hint="下書きを含む合計。">
-            <input type="number" name="listing_limit" value={v.listing_limit} min={0} max={10000} class="input--num" />
+            <input type="text" inputmode="numeric" name="listing_limit" value={v.listing_limit} class="input--num" />
           </Row>
           <Row label="24 時間に出品できる件数">
-            <input type="number" name="daily_limit" value={v.daily_limit} min={0} max={1000} class="input--num" />
+            <input type="text" inputmode="numeric" name="daily_limit" value={v.daily_limit} class="input--num" />
           </Row>
           {stats && stats.published > 0 && (
             <>
@@ -235,7 +235,7 @@ const formPage = (c: C, title: string, action: string, v: Values, errors?: strin
             「注目の出品者」に表示する
           </label>
           <Row label="表示順" hint="小さい数字が先に表示されます。">
-            <input type="number" name="featured_order" value={v.featured_order} min={0} max={9999} class="input--num" />
+            <input type="text" inputmode="numeric" name="featured_order" value={v.featured_order} class="input--num" />
           </Row>
         </section>
         <section class="panel">

@@ -1,4 +1,5 @@
 // 管理画面ルートの共通処理
+import { digits } from '../../lib/util';
 import type { Context } from 'hono';
 import type { Child } from 'hono/jsx';
 import type { AppEnv } from '../../env';
@@ -70,7 +71,8 @@ export const back = (c: C, path: string, m?: string) => c.redirect(`${ADMIN_BASE
 export type Body = Record<string, string | File>;
 export const str = (b: Body, k: string, max = 2000): string => (typeof b[k] === 'string' ? (b[k] as string).trim().slice(0, max) : '');
 export const int = (b: Body, k: string, def = 0): number => {
-  const n = Number(str(b, k, 20));
+  const raw = digits(str(b, k, 20));
+  const n = raw === '' ? NaN : Number(raw);
   return Number.isInteger(n) ? n : def;
 };
 export const flag = (b: Body, k: string): number => (str(b, k, 5) ? 1 : 0);

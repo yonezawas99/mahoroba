@@ -12,7 +12,7 @@ import { adminEmails, loadMember } from '../lib/member';
 import { cleanBody, overDailyLimit, requestThread, supportThread } from '../lib/messages';
 import { notify } from '../lib/notify';
 import { sendMail } from '../lib/ses';
-import { nowIso } from '../lib/util';
+import { digits, nowIso } from '../lib/util';
 import { MessagePage, requestOpen } from '../views/site/member';
 import type { AnnouncementRow, ListingValues, MyListing, NotificationRow, SellerRequestRow, SellerValues, ThreadRow } from '../views/site/seller';
 import {
@@ -224,7 +224,7 @@ async function readListing(c: C, b: MultiBody, type: ListingType, current: Listi
     const val = str(s, `d_${f.key}`, 200);
     if (val) details[f.key] = val;
   }
-  const price = Number(str(s, 'price', 12) || '0');
+  const price = Number(digits(str(s, 'price', 20)) || '0');
   const v: ListingValues = {
     id: current?.id,
     type,

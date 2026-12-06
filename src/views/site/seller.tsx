@@ -298,7 +298,7 @@ export const SellerListingFormPage: FC<{ conf: Cfg; me: Member; v: ListingValues
           </select>
         </Field>
         <Field label="価格（円・税込）" hint="100 円〜9,999,999 円。" required>
-          <input type="number" name="price" value={v.price || ''} min={100} max={9999999} step={1} inputmode="numeric" required />
+          <input type="text" inputmode="numeric" name="price" value={v.price || ''} required />
         </Field>
         <Field label="説明文" hint="5,000 字まで。「必ず叶う」「病気が治る」など効果を保証する表現、不安をあおる表現は使えません。" required>
           <textarea name="description" rows={10} maxlength={5000} required>

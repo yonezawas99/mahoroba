@@ -47,7 +47,7 @@ const CategoryForm = (c: C, action: string, v: CatValues, parents: Category[], s
       <input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp" />
     </Row>
     <Row label="表示順">
-      <input type="number" name="sort_order" value={v.sort_order} min={0} max={9999} class="input--num" />
+      <input type="text" inputmode="numeric" name="sort_order" value={v.sort_order} class="input--num" />
     </Row>
     <label class="check">
       <input type="checkbox" name="is_active" value="1" checked={!!v.is_active} />
@@ -219,7 +219,7 @@ const WishForm = (c: C, action: string, v: WishValues, submit: string) => (
       <input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp" />
     </Row>
     <Row label="表示順">
-      <input type="number" name="sort_order" value={v.sort_order} min={0} max={9999} class="input--num" />
+      <input type="text" inputmode="numeric" name="sort_order" value={v.sort_order} class="input--num" />
     </Row>
     <label class="check">
       <input type="checkbox" name="is_active" value="1" checked={!!v.is_active} />

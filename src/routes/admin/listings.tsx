@@ -219,7 +219,7 @@ async function formPage(c: C, title: string, action: string, v: FormValues, exis
             </select>
           </Row>
           <Row label="価格（円）" required>
-            <input type="number" name="price" value={v.price} min={0} max={9999999} step={1} required class="input--num" />
+            <input type="text" inputmode="numeric" name="price" value={v.price} required class="input--num" />
           </Row>
           <Row label="説明文">
             <textarea name="description" rows={8} maxlength={5000}>
@@ -342,7 +342,7 @@ async function formPage(c: C, title: string, action: string, v: FormValues, exis
             </label>
           )}
           <Row label="表示順" hint="小さい数字が先に表示されます。">
-            <input type="number" name="featured_order" value={v.featured_order} min={0} max={9999} class="input--num" />
+            <input type="text" inputmode="numeric" name="featured_order" value={v.featured_order} class="input--num" />
           </Row>
         </section>
       </aside>

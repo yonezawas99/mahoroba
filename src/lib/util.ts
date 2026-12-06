@@ -29,3 +29,6 @@ export function timingSafeEqual(a: string, b: string): boolean {
 export const clientIp = (req: Request): string => req.headers.get('CF-Connecting-IP') || '0.0.0.0';
 
 export const isValidEmail = (s: string): boolean => s.length <= 254 && /^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(s);
+
+/** 数字の入力をそろえる（全角数字を半角にし、カンマ・円・空白を外す） */
+export const digits = (s: string): string => s.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[,，、円¥￥\s]/g, '');
