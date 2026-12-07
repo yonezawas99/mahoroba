@@ -255,6 +255,7 @@ const TARGET: Record<string, { label: string; path: string }> = {
   listing: { label: '出品', path: '/listings/' },
   request: { label: '購入希望', path: '/requests/' },
   announcement: { label: 'お知らせ', path: '/announcements/' },
+  admin: { label: '管理ユーザー', path: '/admins/' },
 };
 
 moderation.get('/logs', async (c) => {

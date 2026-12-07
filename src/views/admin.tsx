@@ -126,6 +126,7 @@ const navItems = (n: NavCounts): NavItem[] => [
     icon: 'a-settings',
     children: [
       { href: '/settings', label: '設定状況・テストメール' },
+      { href: '/admins', label: '管理ユーザー' },
       { href: '/logs', label: '操作履歴' },
       { href: '/password', label: 'パスワード変更' },
     ],

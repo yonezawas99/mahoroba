@@ -18,6 +18,7 @@ const FLASH: Record<string, Flash> = {
   created: { type: 'success', text: '追加しました。' },
   deleted: { type: 'success', text: '削除しました。' },
   pw: { type: 'success', text: 'パスワードを変更しました。' },
+  pwreset: { type: 'success', text: '仮パスワードを設定しました。本人に伝えてください。' },
   up: { type: 'success', text: '画像をアップロードしました。' },
   mail: { type: 'success', text: 'テストメールを送信しました。' },
   inuse: { type: 'error', text: '使用中のため削除できません。' },
