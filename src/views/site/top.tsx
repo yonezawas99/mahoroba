@@ -10,8 +10,23 @@ const SAFETY = [
   { icon: 'headset', title: 'お問い合わせ・通報', text: '気になる出品や困りごとは、通報とお問い合わせからお知らせください。', href: '/contact' },
 ];
 
+/** トップの構造化データ（サイト名・サイト内検索・運営会社） */
+const topJsonLd = (conf: Cfg): unknown[] => [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: conf.siteName,
+    alternateName: 'mahoroba',
+    url: conf.siteUrl + '/',
+    description: '占い・祈祷・ヒーリング・天然石・お守りなど、スピリチュアル分野に特化したマーケットプレイス。',
+    inLanguage: 'ja',
+    publisher: { '@type': 'Organization', name: '株式会社MELD', url: 'https://meld.co.jp/' },
+    potentialAction: { '@type': 'SearchAction', target: { '@type': 'EntryPoint', urlTemplate: `${conf.siteUrl}/explore?q={search_term_string}` }, 'query-input': 'required name=search_term_string' },
+  },
+];
+
 export const TopPage: FC<{ conf: Cfg; data: TopData }> = ({ conf, data }) => (
-  <SiteLayout conf={conf} path="/">
+  <SiteLayout conf={conf} path="/" jsonLd={topJsonLd(conf)}>
     <section class="hero" aria-labelledby="hero-title">
       <picture class="hero__bg">
         <source media="(max-width: 640px)" srcset="/assets/img/hero-sp.webp" />
@@ -146,7 +161,7 @@ export const TopPage: FC<{ conf: Cfg; data: TopData }> = ({ conf, data }) => (
 
 /** 未実装のページ・存在しないページ */
 export const NotFoundPage: FC<{ conf: Cfg; path: string }> = ({ conf, path }) => (
-  <SiteLayout conf={conf} title="ページが見つかりません" path={path}>
+  <SiteLayout conf={conf} title="ページが見つかりません" path={path} md={false}>
     <section class="section empty-state">
       <div class="container">
         <Icon name="logo-moon" class="empty-state__icon" />

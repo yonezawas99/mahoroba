@@ -309,7 +309,7 @@ export const PAGES: Record<string, Page> = {
 export const StaticPage: FC<{ conf: Cfg; path: string }> = ({ conf, path }) => {
   const p = PAGES[path];
   return (
-    <SiteLayout conf={conf} title={p.title} path={path}>
+    <SiteLayout conf={conf} title={p.title} path={path} md>
       <Breadcrumbs items={[...(p.parent ? [p.parent] : []), { label: p.title }]} />
       <PageHead title={p.title} lead={p.lead} />
       <div class="container">

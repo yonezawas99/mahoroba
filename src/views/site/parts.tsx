@@ -4,6 +4,7 @@ import type { Child, FC } from 'hono/jsx';
 import type { Cfg } from '../../env';
 import type { CardListing, TopCategory, TopSeller, TopWish } from '../../lib/market';
 import { imageUrl, themeOf, TYPE_LABEL, yen } from '../../lib/market';
+import { MD_PATTERNS, mdUrl } from '../../lib/agent-paths';
 
 /** アイコン。public/assets/img/icons.svg の symbol を参照する */
 export const Icon: FC<{ name: string; class?: string }> = ({ name, class: cls }) => (
@@ -276,7 +277,9 @@ window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);
 );
 
 /** ogImage = 共有画像の URL（絶対 URL）。jsonLd = 構造化データ（記事ページなど） */
-export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; path: string; noindex?: boolean; turnstile?: boolean; ogImage?: string; ogType?: string; jsonLd?: unknown[]; children?: Child }> = ({ conf, title, description, path, noindex, turnstile, ogImage, ogType, jsonLd, children }) => {
+export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; path: string; noindex?: boolean; turnstile?: boolean; ogImage?: string; ogType?: string; jsonLd?: unknown[]; md?: boolean; children?: Child }> = ({ conf, title, description, path, noindex, turnstile, ogImage, ogType, jsonLd, md, children }) => {
+  // AI エージェント向けの Markdown 版（md 未指定は URL で判定。false で出さない）
+  const alt = !noindex && (md ?? MD_PATTERNS.some((r) => r.test(path)));
   const fullTitle = title ? `${title} | ${conf.siteName}` : `${conf.siteName} | あなたの願いが、見つかる場所。`;
   const desc = description || '占い・祈祷・天然石・お守りなど、心に寄り添うスピリチュアルのマーケットプレイス「まほろば」。';
   return (
@@ -289,6 +292,7 @@ export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; p
         <meta name="description" content={desc} />
         {(!conf.indexable || noindex) && <meta name="robots" content="noindex, nofollow" />}
         <link rel="canonical" href={`${conf.siteUrl}${path}`} />
+        {alt && <link rel="alternate" type="text/markdown" href={`${conf.siteUrl}${mdUrl(path)}`} />}
         <meta property="og:title" content={fullTitle} />
         <meta property="og:description" content={desc} />
         <meta property="og:type" content={ogType || 'website'} />

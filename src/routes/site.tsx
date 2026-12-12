@@ -11,6 +11,8 @@ import type { ColumnCategory } from '../lib/column';
 import { COLUMN_CATEGORIES, listColumns, loadAuthor, loadColumn } from '../lib/column';
 import { ColumnArticlePage, ColumnAuthorPage, ColumnListPage } from '../views/site/column';
 import { PAGES, StaticPage } from '../views/site/pages';
+import { hasMarkdown, llmsFullTxt, llmsTxt, renderPageMd } from '../lib/agent';
+import { mdUrl } from '../lib/agent-paths';
 import { NotFoundPage, TopPage } from '../views/site/top';
 
 export const site = new Hono<AppEnv>();
@@ -56,6 +58,48 @@ export function purgeColumnPages(c: C, slugs: string[], authorSlugs: string[] = 
 
 export const notFound = async (c: { env: AppEnv['Bindings']; req: { url: string } }) =>
   new Response(await html(<NotFoundPage conf={cfg(c.env)} path={new URL(c.req.url).pathname} />), { status: 404, headers: { 'Content-Type': 'text/html; charset=UTF-8', 'Cache-Control': 'no-store' } });
+
+// ============================================================
+// AI エージェント向けの Markdown（src/lib/agent.ts）
+//   - 公開ページの URL に .md を付ける（トップは /index.md）
+//   - または Accept: text/markdown で HTML と同じ URL を取得する（text/html を含む Accept は HTML のまま）
+// 全員に同じ内容なので HTML と同じくエッジにキャッシュする（キーは .md の URL）
+// ============================================================
+const MD_TTL = 600;
+
+async function textCached(c: C, key: string, contentType: string, render: () => Promise<string | null>, canonical?: string): Promise<Response | null> {
+  const req = new Request(key);
+  const hit = await caches.default.match(req);
+  if (hit) return hit;
+  const body = await render();
+  if (body === null) return null;
+  const conf = cfg(c.env);
+  const headers: Record<string, string> = { 'Content-Type': contentType, 'Cache-Control': `public, max-age=0, s-maxage=${MD_TTL}`, Vary: 'Accept' };
+  if (canonical) headers['Link'] = `<${canonical}>; rel="canonical"`;
+  // 公開前は検索結果に出さない（HTML の noindex と同じ扱い）
+  if (!conf.indexable) headers['X-Robots-Tag'] = 'noindex';
+  const res = new Response(body, { headers });
+  c.executionCtx.waitUntil(caches.default.put(req, res.clone()));
+  return res;
+}
+
+const wantsMarkdown = (accept: string | undefined): boolean => !!accept && /text\/markdown/i.test(accept) && !/text\/html/i.test(accept);
+
+site.use('*', async (c, next) => {
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return next();
+  const url = new URL(c.req.url);
+  const p = url.pathname;
+  const isMd = p.endsWith('.md');
+  if (!isMd && !wantsMarkdown(c.req.header('Accept'))) return next();
+  const path = !isMd ? p.replace(/\/+$/, '') || '/' : p === '/index.md' ? '/' : p.slice(0, -3);
+  if (!hasMarkdown(path)) return isMd ? notFound(c) : next();
+  const conf = cfg(c.env);
+  const res = await textCached(c, url.origin + mdUrl(path), 'text/markdown; charset=UTF-8', () => renderPageMd(c.env.DB, conf, path), conf.siteUrl + path);
+  return res ?? notFound(c);
+});
+
+site.get('/llms.txt', async (c) => (await textCached(c, new URL(c.req.url).origin + '/llms.txt', 'text/plain; charset=UTF-8', () => llmsTxt(c.env.DB, cfg(c.env))))!);
+site.get('/llms-full.txt', async (c) => (await textCached(c, new URL(c.req.url).origin + '/llms-full.txt', 'text/plain; charset=UTF-8', () => llmsFullTxt(c.env.DB, cfg(c.env))))!);
 
 site.get('/', (c) => cached(c, async () => html(<TopPage conf={cfg(c.env)} data={await loadTop(c.env.DB)} />)));
 
@@ -217,10 +261,15 @@ site.get('/column/:slug{[a-z0-9-]{1,60}}', (c) =>
 );
 
 // robots.txt。公開前（SITE_INDEXABLE ≠ '1'）は全体を止めるが、Search Console がサイトマップを読めるよう /sitemap.xml だけ許可する
+// 公開後は検索エンジンと AI の検索・回答用クローラーを明示的に許可する（Content-Signal は https://contentsignals.org）
+const AI_AGENTS = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'Bingbot', 'DuckAssistBot', 'MistralAI-User'];
 site.get('/robots.txt', (c) => {
   const conf = cfg(c.env);
   const body = conf.indexable
-    ? `User-agent: *\nDisallow: /mahoroba_admin\n\nSitemap: ${conf.siteUrl}/sitemap.xml\n`
+    ? `# AI エージェント向けの案内: ${conf.siteUrl}/llms.txt（各ページは末尾に .md を付けると Markdown 版）\n\n` +
+      `User-agent: *\nContent-Signal: search=yes, ai-input=yes\nAllow: /\nDisallow: /mahoroba_admin\n\n` +
+      AI_AGENTS.map((a) => `User-agent: ${a}`).join('\n') +
+      `\nAllow: /\nDisallow: /mahoroba_admin\n\nSitemap: ${conf.siteUrl}/sitemap.xml\n`
     : `User-agent: *\nAllow: /sitemap.xml\nDisallow: /\n\nSitemap: ${conf.siteUrl}/sitemap.xml\n`;
   return c.text(body, 200, { 'Cache-Control': 'public, max-age=3600' });
 });
