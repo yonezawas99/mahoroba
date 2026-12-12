@@ -267,7 +267,7 @@ site.get('/robots.txt', (c) => {
   const conf = cfg(c.env);
   const body = conf.indexable
     ? `# AI エージェント向けの案内: ${conf.siteUrl}/llms.txt（各ページは末尾に .md を付けると Markdown 版）\n\n` +
-      `User-agent: *\nContent-Signal: search=yes, ai-input=yes\nAllow: /\nDisallow: /mahoroba_admin\n\n` +
+      `User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=yes\nAllow: /\nDisallow: /mahoroba_admin\n\n` +
       AI_AGENTS.map((a) => `User-agent: ${a}`).join('\n') +
       `\nAllow: /\nDisallow: /mahoroba_admin\n\nSitemap: ${conf.siteUrl}/sitemap.xml\n`
     : `User-agent: *\nAllow: /sitemap.xml\nDisallow: /\n\nSitemap: ${conf.siteUrl}/sitemap.xml\n`;
