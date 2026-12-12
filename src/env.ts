@@ -16,6 +16,8 @@ export type Bindings = {
   MAIL_FROM?: string;
   /** Google タグ マネージャーのコンテナ ID。'off' で読み込まない */
   GTM_ID?: string;
+  /** IndexNow のキー（公開値・32 桁の 16 進数。未設定なら src/lib/indexnow.ts の既定値） */
+  INDEXNOW_KEY?: string;
 
   // シークレット
   TURNSTILE_SECRET_KEY?: string;

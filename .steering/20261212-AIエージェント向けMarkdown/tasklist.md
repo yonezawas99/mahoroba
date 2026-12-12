@@ -7,4 +7,5 @@
 - [x] robots.txt の AI クローラー許可
 - [ ] 本番で /llms.txt・/index.md・/items/:id.md・/column/:slug.md を確認
 - [ ] Cloudflare の AI クローラーブロック設定（Security > Bots / AI Crawl Control）が無効か確認
-- [ ] （次）IndexNow で Bing に更新を通知
+- [x] IndexNow: キーファイル `/<キー>.txt`、出品（`purgeListingPages`）とコラム（`purgeColumnPages`）の変更時に api.indexnow.org へ通知（公開前は送らない）
+- [ ] 本番で キーファイルが開けるか・Bing Webmaster Tools の IndexNow に送信履歴が出るか確認

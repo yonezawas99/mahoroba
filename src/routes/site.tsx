@@ -13,6 +13,7 @@ import { ColumnArticlePage, ColumnAuthorPage, ColumnListPage } from '../views/si
 import { PAGES, StaticPage } from '../views/site/pages';
 import { hasMarkdown, llmsFullTxt, llmsTxt, renderPageMd } from '../lib/agent';
 import { mdUrl } from '../lib/agent-paths';
+import { indexNowKey, pingIndexNow } from '../lib/indexnow';
 import { NotFoundPage, TopPage } from '../views/site/top';
 
 export const site = new Hono<AppEnv>();
@@ -47,6 +48,8 @@ export function purgeListingPages(c: C, listingId?: number): void {
   const origin = new URL(c.req.url).origin;
   const paths = ['/', '/explore', '/explore?sort=new', ...(listingId ? [`/items/${listingId}`] : [])];
   c.executionCtx.waitUntil(Promise.all(paths.map((p) => caches.default.delete(new Request(origin + p)))));
+  // 検索エンジンへ更新を知らせる（公開・更新・停止のどれでも。停止したページは検索エンジン側で 404 を確認して外す）
+  if (listingId) pingIndexNow(c, [`/items/${listingId}`]);
 }
 
 /** コラムの記事が変わったときに、コラムのページのキャッシュを消す（処理した拠点の分だけ。ほかは最大 1 時間で入れ替わる） */
@@ -54,6 +57,7 @@ export function purgeColumnPages(c: C, slugs: string[], authorSlugs: string[] = 
   const origin = new URL(c.req.url).origin;
   const paths = ['/column', '/sitemap.xml', ...Object.keys(COLUMN_CATEGORIES).map((k) => `/column/category/${k}`), ...slugs.map((x) => `/column/${x}`), ...authorSlugs.map((x) => `/column/authors/${x}`)];
   c.executionCtx.waitUntil(Promise.all(paths.map((p) => caches.default.delete(new Request(origin + p)))));
+  pingIndexNow(c, ['/column', ...slugs.map((x) => `/column/${x}`), ...authorSlugs.map((x) => `/column/authors/${x}`)]);
 }
 
 export const notFound = async (c: { env: AppEnv['Bindings']; req: { url: string } }) =>
@@ -259,6 +263,12 @@ site.get('/column/:slug{[a-z0-9-]{1,60}}', (c) =>
     COLUMN_TTL
   )
 );
+
+// IndexNow のキーファイル（https://mahoroba.page/<キー>.txt）。検索エンジンがキーの持ち主かを確かめる
+site.get('/:file{[0-9a-f]{32}\\.txt}', (c) => {
+  const key = indexNowKey(c.env);
+  return c.req.param('file') === `${key}.txt` ? c.text(key, 200, { 'Cache-Control': 'public, max-age=86400' }) : notFound(c);
+});
 
 // robots.txt。公開前（SITE_INDEXABLE ≠ '1'）は全体を止めるが、Search Console がサイトマップを読めるよう /sitemap.xml だけ許可する
 // 公開後は検索エンジンと AI の検索・回答用クローラーを明示的に許可する（Content-Signal は https://contentsignals.org）
