@@ -18,7 +18,9 @@
 7. 文言の確認: 本文に「必ず」「絶対」「不幸になる」などが、注意喚起以外の文脈で出ていないか grep で確かめる。
 8. `git add migrations/<新しいファイル> public/assets/img/column/<slug>-*.webp` → commit（メッセージ「コラム追加: <タイトル>」、最後に `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`）→ `git push origin main`。ほかのファイルは commit しない。force push はしない。
 9. 数分おいて https://mahoroba.page/column/<slug>?v=<乱数> が 200 で、タイトルが出ることを確かめる（最大 10 分）。
-10. /opt/app/mahoroba/tmp/columns/weekly-log.md に 1 行追記: 日付・slug・タイトル・字数・commit・本番確認の結果・人が確かめてほしい点（出典が弱い箇所など）。
+10. 200 を確かめたら、検索エンジンへ IndexNow で通知する（マイグレーションで入れた記事は Worker の通知が動かないため）:
+   `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://api.indexnow.org/indexnow -H 'Content-Type: application/json; charset=utf-8' -d "{\"host\":\"mahoroba.page\",\"key\":\"$(grep -o "DEFAULT_INDEXNOW_KEY = '[0-9a-f]*'" /opt/app/mahoroba/src/lib/indexnow.ts | grep -o '[0-9a-f]\{32\}')\",\"urlList\":[\"https://mahoroba.page/column/<slug>\",\"https://mahoroba.page/column\"]}"`（200 か 202 なら成功。失敗しても続ける）
+11. /opt/app/mahoroba/tmp/columns/weekly-log.md に 1 行追記: 日付・slug・タイトル・字数・commit・本番確認の結果・人が確かめてほしい点（出典が弱い箇所など）。
 
 ## 失敗したとき
 どこかで止まったら、push はせず、weekly-log.md に「失敗: 理由」を書いて終える。途中の画像や .md は残してよい。
