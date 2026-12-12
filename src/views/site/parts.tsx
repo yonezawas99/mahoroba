@@ -281,7 +281,7 @@ export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; p
   // AI エージェント向けの Markdown 版（md 未指定は URL で判定。false で出さない）
   const alt = !noindex && (md ?? MD_PATTERNS.some((r) => r.test(path)));
   const fullTitle = title ? `${title} | ${conf.siteName}` : `${conf.siteName} | あなたの願いが、見つかる場所。`;
-  const desc = description || '占い・祈祷・天然石・お守りなど、心に寄り添うスピリチュアルのマーケットプレイス「まほろば」。';
+  const desc = description || '占い・鑑定、祈祷・ヒーリング、天然石・パワーストーン、お守り・開運グッズを、恋愛・金運・仕事などの願いから探せるスピリチュアル専門のマーケットプレイス「まほろば」。';
   return (
     <html lang="ja">
       <head>

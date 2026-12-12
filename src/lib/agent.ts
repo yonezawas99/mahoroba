@@ -7,6 +7,7 @@ import type { ColumnCategory } from './column';
 import { COLUMN_CATEGORIES, dateJa, listColumns, loadAuthor, loadColumn, parseFaq } from './column';
 import { PAGES } from '../views/site/pages';
 import { MD_PATTERNS, mdUrl } from './agent-paths';
+import { FAQ, faqMd } from './faq';
 
 /** Markdown 版がある公開ページか */
 export const hasMarkdown = (path: string): boolean => path in PAGES || MD_PATTERNS.some((r) => r.test(path));
@@ -60,6 +61,9 @@ export function htmlToMd(html: string, base: string): string {
 // ------------------------------------------------------------
 export async function renderPageMd(db: D1Database, conf: Cfg, path: string): Promise<string | null> {
   if (path === '/') return llmsTxt(db, conf);
+
+  // よくある質問は Q ごとの見出しにする（AI が質問と回答を対応づけやすいように）
+  if (path === '/faq') return doc(conf, 'よくある質問', path, FAQ.map((g) => `## ${g.title}\n\n${g.items.map((x) => `### ${x.q}\n\n${faqMd(x.a, conf.siteUrl)}`).join('\n\n')}\n`));
 
   if (path in PAGES) {
     const p = PAGES[path];
@@ -215,7 +219,11 @@ export async function llmsTxt(db: D1Database, conf: Cfg): Promise<string> {
     '',
     '> 占い・鑑定、祈祷・ヒーリング、天然石・パワーストーン、お守り・開運グッズなど、スピリチュアル分野に特化した個人間（CtoC）マーケットプレイス。「あなたの願いが、見つかる場所。」',
     '',
-    `運営: 株式会社MELD。ログインしなくても商品・サービスを探して読めます。各ページは末尾に .md を付けた URL（トップは ${conf.siteUrl}/index.md）で Markdown 版を取得できます。全文版は ${conf.siteUrl}/llms-full.txt です。`,
+    '個人の鑑定師・ヒーラー・作り手が出品し、利用者は「恋愛・復縁」「金運・財運」「仕事・転職」などの願いや、カテゴリー・キーワードから商品・サービスを探して申し込めます。出品の形式は、物を発送する「商品」、鑑定結果などを文章や音声で届ける「鑑定・納品」、ご祈祷や遠隔ヒーリングなどを実施して完了を報告する「実施サービス」の 3 つです。',
+    '',
+    `運営: 株式会社MELD（東京都世田谷区）。検索・閲覧は会員登録なしで利用でき、会員登録・購入希望の送信は無料です。サービスの説明は ${link(conf, 'サービスについて', '/about')}、質問と回答は ${link(conf, 'よくある質問', '/faq')} にまとめています。`,
+    '',
+    `各ページは末尾に .md を付けた URL（トップは ${conf.siteUrl}/index.md）で Markdown 版を取得できます。全文版は ${conf.siteUrl}/llms-full.txt です。`,
     '',
     NOTICE,
     '',

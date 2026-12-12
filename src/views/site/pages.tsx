@@ -3,6 +3,7 @@
 import type { Child, FC } from 'hono/jsx';
 import type { Cfg } from '../../env';
 import { Breadcrumbs, PageHead, SiteLayout } from './parts';
+import { FAQ, faqPlain } from '../../lib/faq';
 
 export const COMPANY = '株式会社MELD';
 // 事業者の情報（https://meld.co.jp/terms-of-use と同じ内容。2026-12-06 確認）
@@ -11,7 +12,18 @@ const COMPANY_ADDRESS = '〒156-0057 東京都世田谷区上北沢4-33-21　ヴ
 const COMPANY_EMAIL = 'info@meld.co.jp';
 const TEL_NOTE = '電話番号はお客様からのご要望に基づき遅滞なく電子メールにて通知いたします。電話番号が必要な方は、お問い合わせフォームまたはメールでお申し出ください。';
 
-type Page = { title: string; lead?: string; parent?: { href: string; label: string }; body: () => Child };
+/** description = meta description（検索結果・AI の要約に使われる）。jsonLd = 構造化データ */
+type Page = { title: string; lead?: string; description?: string; parent?: { href: string; label: string }; body: () => Child; jsonLd?: (conf: Cfg) => unknown[] };
+
+/** [文字](/path) を含む文をリンクにする（FAQ の回答用。リンク先はサイト内の相対パスだけ） */
+const Linked: FC<{ text: string }> = ({ text }) => (
+  <>
+    {text.split(/(\[[^\]]+\]\(\/[^)]*\))/).map((part) => {
+      const m = part.match(/^\[([^\]]+)\]\((\/[^)]*)\)$/);
+      return m ? <a href={m[2]}>{m[1]}</a> : part;
+    })}
+  </>
+);
 
 const H: FC<{ children?: Child }> = ({ children }) => <h2>{children}</h2>;
 const Pending: FC = () => <p class="note">この内容は準備中です。サービスの正式公開までに確定したものを掲載します。</p>;
@@ -21,21 +33,73 @@ export const PAGES: Record<string, Page> = {
   '/about': {
     title: 'サービスについて',
     lead: 'あなたの願いが、見つかる場所。',
+    description: 'まほろばは、占い・鑑定、祈祷・ヒーリング、天然石・パワーストーン、お守り・開運グッズを、恋愛・金運・仕事などの願いから探せるスピリチュアル専門のマーケットプレイスです。運営は株式会社MELD。',
     body: () => (
       <>
-        <p>「まほろば」は、占い・祈祷・ヒーリング・天然石・お守りなど、スピリチュアル分野に特化したマーケットプレイスです。</p>
+        <p>
+          「まほろば」（mahoroba.page）は、占い・鑑定、祈祷・ヒーリング、天然石・パワーストーン、お守り・開運グッズなど、スピリチュアル分野に特化した個人間（CtoC）のマーケットプレイスです。個人の鑑定師・ヒーラー・作り手が出品し、利用者は願いや目的から商品・サービスを探して申し込めます。運営は{COMPANY}です。
+        </p>
         <H>まほろばでできること</H>
         <ul>
-          <li>「恋愛」「仕事」「心の癒やし」など、願いや目的から商品・サービスを探せます。</li>
-          <li>鑑定やご祈祷などのサービスと、天然石やお守りなどの商品を、ひとつの場所で探せます。</li>
-          <li>出品者ごとのページで、自己紹介と出品の一覧を見られます。</li>
+          <li>
+            <strong>願いから探す</strong>: 恋愛・復縁、縁結び、金運・財運、仕事・転職、人間関係、将来・人生、開運・厄除け、心の癒やしの 8 つの願いから探せます。占いと天然石のように種類の違うものも、同じ願いでまとめて見られます。
+          </li>
+          <li>
+            <strong>カテゴリーから探す</strong>: <a href="/categories/fortune">占い・鑑定</a>（タロット・西洋占星術・数秘術・霊視・四柱推命など）、<a href="/categories/prayer">祈祷・ヒーリング</a>（祈祷・浄化・遠隔ヒーリングなど）、
+            <a href="/categories/stone">天然石・パワーストーン</a>（ブレスレット・原石・さざれ石など）、<a href="/categories/charm">お守り・開運グッズ</a>（お守り・護符・浄化用品など）。
+          </li>
+          <li>
+            <strong>3 つの出品形式</strong>: 物を発送する「商品」、鑑定結果などを文章や音声で届ける「鑑定・納品」、ご祈祷や遠隔ヒーリングなどを実施して完了を報告する「実施サービス」。
+          </li>
+          <li>
+            <strong>出品者ページ</strong>: 出品者ごとに、自己紹介と出品の一覧を見られます。
+          </li>
+          <li>
+            <strong>コラム</strong>: 占い・天然石・祈祷・お守りなどの文化や選び方を、<a href="/column">コラム</a>で紹介しています。
+          </li>
         </ul>
+        <H>ご利用の流れ</H>
+        <ol>
+          <li>願い・カテゴリー・キーワードから探します（会員登録は不要です）。</li>
+          <li>詳細ページで、内容・提供条件・注意事項を確かめます。</li>
+          <li>会員登録（無料）のうえ「購入希望を送る」からお申し込みし、出品者とメッセージでやり取りします。</li>
+        </ol>
+        <p>
+          くわしくは<a href="/guide/buy">購入者ガイド</a>・<a href="/guide/sell">出品者ガイド</a>・<a href="/faq">よくある質問</a>をご覧ください。
+        </p>
         <H>現在は先行公開中です</H>
         <p>現在は決済機能がありません。「購入希望」は購入の意思を伝える仮のお申し込みで、お支払いは発生しません。掲載中の商品・サービスには、運営が代行して出品しているものとサンプルを含みます。</p>
         <H>大切にしていること</H>
-        <p>効果を保証する表現や、不安をあおる表現は掲載しません。占いやヒーリングは、医療・法律・投資などの専門的な判断の代わりにはなりません。</p>
+        <ul>
+          <li>効果を保証する表現や、不安をあおる表現は掲載しません。占いやヒーリングは、医療・法律・投資などの専門的な判断の代わりにはなりません。</li>
+          <li>運営が確認していない情報を「認証済み」「実績」として表示しません。</li>
+          <li>出品は公開後に運営が確認し、<a href="/guidelines">出品ガイドライン</a>に反するものは公開を停止します。気になる出品は通報できます（<a href="/safety">安全・安心への取り組み</a>）。</li>
+        </ul>
+        <H>名前について</H>
+        <p>「まほろば」は、すばらしい場所・住みよい場所を表す古い日本語です。一人ひとりの願いに合うものが見つかる場所でありたいという思いを込めています。</p>
+        <H>運営会社</H>
+        <p>
+          {COMPANY}（<a href="/company">運営会社の情報</a>・<a href="/contact">お問い合わせ</a>）
+        </p>
       </>
     ),
+    jsonLd: (conf) => [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'AboutPage',
+        url: `${conf.siteUrl}/about`,
+        name: 'まほろばについて',
+        inLanguage: 'ja',
+        about: {
+          '@type': 'Organization',
+          name: COMPANY,
+          url: 'https://meld.co.jp/',
+          email: COMPANY_EMAIL,
+          address: { '@type': 'PostalAddress', postalCode: '156-0057', addressRegion: '東京都', addressLocality: '世田谷区', streetAddress: '上北沢4-33-21 ヴィラロンド304', addressCountry: 'JP' },
+          brand: { '@type': 'Brand', name: conf.siteName, url: conf.siteUrl },
+        },
+      },
+    ],
   },
   '/guide': {
     title: 'ご利用ガイド',
@@ -140,32 +204,33 @@ export const PAGES: Record<string, Page> = {
   '/faq': {
     title: 'よくある質問',
     parent: GUIDE,
+    description: 'まほろばのよくある質問。サービスの内容、探し方と申し込み、お支払い（現在は発生しません）、安全への取り組み、出品の方法と手数料などにお答えします。',
     body: () => (
-      <dl class="faq">
-        <dt>会員登録や利用に料金はかかりますか？</dt>
-        <dd>会員登録・閲覧・購入希望の送信は無料です。</dd>
-        <dt>購入希望を送ると、お支払いが発生しますか？</dt>
-        <dd>発生しません。現在は先行公開中で決済機能がないため、購入希望は購入の意思を伝える仮のお申し込みです。</dd>
-        <dt>購入希望を取り消せますか？</dt>
-        <dd>マイページの「購入希望」から取り消せます。</dd>
-        <dt>占いや祈祷に効果の保証はありますか？</dt>
-        <dd>ありません。結果や効果を保証する出品は掲載していません。</dd>
-        <dt>出品したいのですが。</dt>
-        <dd>
-          会員登録のうえ、<a href="/seller/start">出品をはじめる</a>から出品者として登録してください。出品は登録するとすぐに公開されます。
-        </dd>
-        <dt>退会したいときは？</dt>
-        <dd>
-          マイページの「設定」から退会の手続きができます。
-        </dd>
-        <dt>出品者とはどうやって連絡を取りますか？</dt>
-        <dd>購入希望を送ると、その購入希望のページでメッセージをやり取りできます。安全のため、サイト外での直接のやり取りやお支払いはお控えください。</dd>
-        <dt>アカウントが利用停止になりました。</dt>
-        <dd>
-          利用規約・ガイドラインに反する行為があった場合、利用を停止することがあります。お心当たりがない場合は<a href="/contact">お問い合わせ</a>からご連絡ください。
-        </dd>
-      </dl>
+      <>
+        {FAQ.map((g) => (
+          <>
+            <H>{g.title}</H>
+            <dl class="faq">
+              {g.items.map((x) => (
+                <>
+                  <dt>{x.q}</dt>
+                  <dd>
+                    <Linked text={x.a} />
+                  </dd>
+                </>
+              ))}
+            </dl>
+          </>
+        ))}
+      </>
     ),
+    jsonLd: () => [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: FAQ.flatMap((g) => g.items).map((x) => ({ '@type': 'Question', name: x.q, acceptedAnswer: { '@type': 'Answer', text: faqPlain(x.a) } })),
+      },
+    ],
   },
   '/guidelines': {
     title: '出品ガイドライン',
@@ -309,7 +374,7 @@ export const PAGES: Record<string, Page> = {
 export const StaticPage: FC<{ conf: Cfg; path: string }> = ({ conf, path }) => {
   const p = PAGES[path];
   return (
-    <SiteLayout conf={conf} title={p.title} path={path} md>
+    <SiteLayout conf={conf} title={p.title} description={p.description} path={path} md jsonLd={p.jsonLd?.(conf)}>
       <Breadcrumbs items={[...(p.parent ? [p.parent] : []), { label: p.title }]} />
       <PageHead title={p.title} lead={p.lead} />
       <div class="container">
