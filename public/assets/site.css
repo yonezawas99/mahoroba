@@ -170,6 +170,11 @@
 .product-grid--list .product-card__seller{margin-top:auto}
 
 .item__image--main,.item__noimage{height:auto;max-width:560px;aspect-ratio:1 / 1;object-fit:cover}
+
+.seller-card__bio{display:-webkit-box;overflow:hidden;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.seller-hero__inner{align-items:flex-start}
+.seller-hero__body{flex:1;min-width:0}
+.seller-hero__bio{color:#5f5368;font-size:.9rem;line-height:1.8;white-space:pre-line}
 .item__gallery{align-self:start}
 .item__cta{flex-direction:column;align-items:stretch;gap:.5rem}
 .item__cta>.btn,.item__cta>.fav-form{width:100%}
