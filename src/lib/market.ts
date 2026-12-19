@@ -78,7 +78,7 @@ export async function loadTop(db: D1Database) {
     db.prepare('SELECT slug, name, icon, image_key FROM wishes WHERE is_active = 1 ORDER BY sort_order, id LIMIT 12'),
     db.prepare(`${CARD_SELECT} WHERE l.status = 'published' AND l.is_featured = 1 AND s.status = 'active' ORDER BY l.featured_order, l.id LIMIT 8`),
     db.prepare(`${CARD_SELECT} WHERE l.status = 'published' AND s.status = 'active' ORDER BY l.published_at DESC LIMIT 16`),
-    db.prepare("SELECT id, name, reading, specialty, bio, avatar_key, theme FROM sellers WHERE is_featured = 1 AND status = 'active' ORDER BY featured_order, id LIMIT 8"),
+    db.prepare("SELECT id, name, reading, specialty, bio, avatar_key, theme FROM sellers WHERE is_featured = 1 AND status = 'active' ORDER BY featured_order, id LIMIT 16"),
   ]);
   return {
     categories: categories.results as TopCategory[],
