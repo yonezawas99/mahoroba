@@ -90,6 +90,7 @@ function translate() {
   const limit = Number(opt('limit-pct', '0'));
   const model = opt('model', 'sonnet');
   const size = Number(opt('size', '6000'));
+  const kana = Number(opt('allow-kana', '0')); // 窓口の名前など、かなのまま残してよい字数
   const groups = opt('groups', '');
   const langs = opt('langs', LANG_LIST.join(',')).split(',');
   const k = known();
@@ -125,7 +126,7 @@ function translate() {
           const s = m && part[m[1] - 1];
           if (!s) continue;
           const t = m[2].trim().replace(/⏎/g, '\n');
-          if (marks(t) !== marks(s.text) || /[ぁ-んァ-ヶ]/.test(t)) continue; // 印が壊れた訳・かなが残った訳は採らない（次の実行でやり直す）
+          if (marks(t) !== marks(s.text) || (t.match(/[ぁ-んァ-ヶ]/g) || []).length > kana) continue; // 印が壊れた訳・かなが残った訳は採らない（次の実行でやり直す）
           done[s.id] = t;
           ok++;
         }
