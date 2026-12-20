@@ -229,7 +229,7 @@ export const SellerListingsPage: FC<{ conf: Cfg; me: Member; rows: MyListing[]; 
 export const SellerTypePage: FC<{ conf: Cfg; me: Member }> = ({ conf, me }) => (
   <AccountLayout conf={conf} me={me} path="/seller/listings/new" title="出品形式を選ぶ" crumbs={[{ href: '/account', label: 'マイページ' }, { href: '/seller/listings', label: '出品の管理' }, { label: '新しく出品する' }]}>
     <div class="choice-grid">
-      {LISTING_TYPES.map((t) => (
+      {LISTING_TYPES.filter((t) => !conf.lang || t !== 'goods').map((t) => (
         <a class="choice" href={`/seller/listings/new?type=${t}`}>
           <strong>{TYPE_LABEL[t]}</strong>
           <span>{TYPE_LONG_LABEL[t]}</span>

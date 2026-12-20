@@ -1,5 +1,7 @@
 // マーケットプレイスの定数・型・公開ページ用のクエリ
 import type { Cfg } from '../env';
+import type { Lang } from './i18n';
+import { searchHashes, srcHash } from './i18n';
 
 export const LISTING_TYPES = ['goods', 'delivery', 'session'] as const;
 export type ListingType = (typeof LISTING_TYPES)[number];
@@ -63,6 +65,13 @@ export type TopCategory = { slug: string; name: string; description: string; ima
 export type TopWish = { slug: string; name: string; icon: string; image_key: string | null };
 export type TopSeller = { id: number; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null; theme: string };
 
+/**
+ * 物販は海外へ配送しないため、日本語以外のページには出さない（申し込みも受けない）
+ * lang を受け取るクエリは、日本語以外のときに下の条件を足す
+ */
+export const GOODS_CATEGORIES = ['stone', 'charm'];
+const noGoods = (lang?: Lang | ''): string => (lang ? " AND l.type <> 'goods'" : '');
+
 const CARD_SELECT = `SELECT l.id, l.title, l.price, l.type, l.image_key, l.published_at,
         COALESCE(p.name, c.name) AS category_name,
         s.id AS seller_id, s.name AS seller_name, s.specialty AS seller_specialty, s.avatar_key AS seller_avatar_key, s.theme AS seller_theme
@@ -72,16 +81,17 @@ const CARD_SELECT = `SELECT l.id, l.title, l.price, l.type, l.image_key, l.publi
    LEFT JOIN categories p ON p.id = c.parent_id`;
 
 /** トップページに出すデータをまとめて取得する（1 往復。どのクエリもインデックスで引ける件数だけ読む） */
-export async function loadTop(db: D1Database) {
+export async function loadTop(db: D1Database, lang?: Lang | '') {
+  const g = noGoods(lang);
   const [categories, wishes, featured, latest, sellers] = await db.batch([
     db.prepare('SELECT slug, name, description, image_key FROM categories WHERE parent_id IS NULL AND is_active = 1 ORDER BY sort_order, id LIMIT 8'),
     db.prepare('SELECT slug, name, icon, image_key FROM wishes WHERE is_active = 1 ORDER BY sort_order, id LIMIT 12'),
-    db.prepare(`${CARD_SELECT} WHERE l.status = 'published' AND l.is_featured = 1 AND s.status = 'active' ORDER BY l.featured_order, l.id LIMIT 12`),
-    db.prepare(`${CARD_SELECT} WHERE l.status = 'published' AND s.status = 'active' ORDER BY l.published_at DESC LIMIT 16`),
-    db.prepare("SELECT id, name, reading, specialty, bio, avatar_key, theme FROM sellers WHERE is_featured = 1 AND status = 'active' ORDER BY featured_order, id LIMIT 16"),
+    db.prepare(`${CARD_SELECT} WHERE l.status = 'published' AND l.is_featured = 1 AND s.status = 'active'${g} ORDER BY l.featured_order, l.id LIMIT 12`),
+    db.prepare(`${CARD_SELECT} WHERE l.status = 'published' AND s.status = 'active'${g} ORDER BY l.published_at DESC LIMIT 16`),
+    db.prepare(`SELECT id, name, reading, specialty, bio, avatar_key, theme FROM sellers s WHERE is_featured = 1 AND status = 'active'${lang ? " AND EXISTS (SELECT 1 FROM listings l WHERE l.seller_id = s.id AND l.status = 'published' AND l.type <> 'goods')" : ''} ORDER BY featured_order, id LIMIT 16`),
   ]);
   return {
-    categories: categories.results as TopCategory[],
+    categories: (categories.results as TopCategory[]).filter((x) => !lang || !GOODS_CATEGORIES.includes(x.slug)),
     wishes: wishes.results as TopWish[],
     featured: featured.results as CardListing[],
     // 「おすすめ」に出したものは「新着」から外す（同じカードが 2 回並ばないようにする）
@@ -97,13 +107,22 @@ export type TopData = Awaited<ReturnType<typeof loadTop>>;
 export const LIST_PER_PAGE = 24;
 export const SORTS = { new: '新着順', price_asc: '価格の安い順', price_desc: '価格の高い順' } as const;
 export type Sort = keyof typeof SORTS;
-export type ListFilter = { q?: string; categoryIds?: number[]; wishId?: number; type?: ListingType; sellerId?: number; sort?: Sort; cursor?: string; limit?: number };
+export type ListFilter = { q?: string; categoryIds?: number[]; wishId?: number; type?: ListingType; sellerId?: number; sort?: Sort; cursor?: string; limit?: number; lang?: Lang | '' };
 
 /** 公開中の出品を条件で引く。ページ送りは「前のページの最後の行より後ろ」を引く方式（OFFSET を使わない） */
 export async function listCards(db: D1Database, f: ListFilter): Promise<{ items: CardListing[]; next: string | null }> {
   const where = ["l.status = 'published'", "s.status = 'active'"];
   const binds: (string | number)[] = [];
-  if (f.q) {
+  if (f.lang) where.push("l.type <> 'goods'");
+  if (f.q && f.lang) {
+    // 日本語以外では、訳した名前から探す（訳文のハッシュと、出品の名前のハッシュを突き合わせる）
+    const [hashes, { results: titles }] = await Promise.all([searchHashes(db, f.lang, f.q), db.prepare("SELECT id, title FROM listings WHERE status = 'published' AND type <> 'goods' ORDER BY published_at DESC LIMIT 1000").all<{ id: number; title: string }>()]);
+    const ids = titles.filter((x) => hashes.has(srcHash(x.title.trim())) || x.title.toLowerCase().includes(f.q!.toLowerCase())).map((x) => x.id);
+    if (!ids.length) return { items: [], next: null };
+    const part = ids.slice(0, 80);
+    where.push(`l.id IN (${part.map(() => '?').join(',')})`);
+    binds.push(...part);
+  } else if (f.q) {
     where.push("l.title LIKE ? ESCAPE '\\'");
     binds.push(`%${f.q.replace(/[\\%_]/g, (m) => '\\' + m)}%`);
   }
@@ -149,15 +168,18 @@ export type Category = { id: number; parent_id: number | null; slug: string; nam
 export type Wish = { id: number; slug: string; name: string; icon: string; image_key: string | null };
 
 /** カテゴリー（大・小）と願いをまとめて取得する（合わせて数十行） */
-export async function loadTaxonomy(db: D1Database): Promise<{ categories: Category[]; wishes: Wish[] }> {
+export async function loadTaxonomy(db: D1Database, lang?: Lang | ''): Promise<{ categories: Category[]; wishes: Wish[] }> {
   const [c, w] = await db.batch([
     db.prepare('SELECT id, parent_id, slug, name, description, image_key FROM categories WHERE is_active = 1 ORDER BY sort_order, id LIMIT 200'),
     db.prepare('SELECT id, slug, name, icon, image_key FROM wishes WHERE is_active = 1 ORDER BY sort_order, id LIMIT 50'),
   ]);
-  return { categories: c.results as Category[], wishes: w.results as Wish[] };
+  const all = c.results as Category[];
+  // 日本語以外では、物販だけの大カテゴリーとその下を外す
+  const hidden = new Set(lang ? all.filter((x) => x.parent_id === null && GOODS_CATEGORIES.includes(x.slug)).map((x) => x.id) : []);
+  return { categories: all.filter((x) => !hidden.has(x.id) && !hidden.has(x.parent_id ?? 0)), wishes: w.results as Wish[] };
 }
 
-export type SellerProfile = { id: number; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null; theme: string; created_at: string };
+export type SellerProfile = { id: number; name: string; reading: string; specialty: string; bio: string; avatar_key: string | null; theme: string; created_at: string; has_service?: number };
 export type ListingDetail = {
   id: number;
   seller_id: number;
@@ -177,7 +199,7 @@ export type ListingDetail = {
 };
 
 /** 商品・サービス詳細に出すデータ（1 往復） */
-export async function loadListing(db: D1Database, id: number) {
+export async function loadListing(db: D1Database, id: number, lang?: Lang | '') {
   const [l, images, wishes, seller, others] = await db.batch([
     db
       .prepare(
@@ -190,7 +212,7 @@ export async function loadListing(db: D1Database, id: number) {
     db.prepare('SELECT key FROM listing_images WHERE listing_id = ? ORDER BY sort_order, id LIMIT 10').bind(id),
     db.prepare('SELECT w.slug, w.name FROM listing_wishes lw JOIN wishes w ON w.id = lw.wish_id WHERE lw.listing_id = ? ORDER BY w.sort_order LIMIT 12').bind(id),
     db.prepare('SELECT s.id, s.name, s.reading, s.specialty, s.bio, s.avatar_key, s.theme, s.created_at FROM sellers s WHERE s.id = (SELECT seller_id FROM listings WHERE id = ?)').bind(id),
-    db.prepare(`${CARD_SELECT} WHERE l.seller_id = (SELECT seller_id FROM listings WHERE id = ?) AND l.id <> ? AND l.status = 'published' AND s.status = 'active' ORDER BY l.published_at DESC LIMIT 4`).bind(id, id),
+    db.prepare(`${CARD_SELECT} WHERE l.seller_id = (SELECT seller_id FROM listings WHERE id = ?) AND l.id <> ? AND l.status = 'published' AND s.status = 'active'${noGoods(lang)} ORDER BY l.published_at DESC LIMIT 4`).bind(id, id),
   ]);
   const listing = (l.results as ListingDetail[])[0];
   const s = (seller.results as SellerProfile[])[0];
@@ -202,16 +224,16 @@ export type ListingData = NonNullable<Awaited<ReturnType<typeof loadListing>>>;
 export const loadSeller = (db: D1Database, id: number) =>
   // 公開中の出品が 1 件も無い出品者（登録しただけ・審査前）はページを出さない
   db
-    .prepare("SELECT id, name, reading, specialty, bio, avatar_key, theme, created_at FROM sellers s WHERE id = ? AND status = 'active' AND EXISTS (SELECT 1 FROM listings l WHERE l.seller_id = s.id AND l.status = 'published')")
+    .prepare("SELECT id, name, reading, specialty, bio, avatar_key, theme, created_at, EXISTS (SELECT 1 FROM listings l WHERE l.seller_id = s.id AND l.status = 'published' AND l.type <> 'goods') AS has_service FROM sellers s WHERE id = ? AND status = 'active' AND EXISTS (SELECT 1 FROM listings l WHERE l.seller_id = s.id AND l.status = 'published')")
     .bind(id)
     .first<SellerProfile>();
 
-export async function listSellers(db: D1Database): Promise<(SellerProfile & { listing_count: number })[]> {
+export async function listSellers(db: D1Database, lang?: Lang | ''): Promise<(SellerProfile & { listing_count: number })[]> {
   const { results } = await db
     .prepare(
       `SELECT s.id, s.name, s.reading, s.specialty, s.bio, s.avatar_key, s.theme, s.created_at,
-              (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id AND l.status = 'published') AS listing_count
-         FROM sellers s WHERE s.status = 'active' AND EXISTS (SELECT 1 FROM listings l WHERE l.seller_id = s.id AND l.status = 'published') ORDER BY s.is_featured DESC, s.featured_order, s.id LIMIT 60`
+              (SELECT COUNT(*) FROM listings l WHERE l.seller_id = s.id AND l.status = 'published'${noGoods(lang)}) AS listing_count
+         FROM sellers s WHERE s.status = 'active' AND EXISTS (SELECT 1 FROM listings l WHERE l.seller_id = s.id AND l.status = 'published'${noGoods(lang)}) ORDER BY s.is_featured DESC, s.featured_order, s.id LIMIT 60`
     )
     .all<SellerProfile & { listing_count: number }>();
   return results;

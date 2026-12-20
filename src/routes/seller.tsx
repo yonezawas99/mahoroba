@@ -291,14 +291,15 @@ seller.get('/seller/listings/new', async (c) => {
   const s = await needSeller(c);
   if (s instanceof Response) return s;
   const type = c.req.query('type') || '';
-  return isType(type) ? formPage(c, s.me, blankListing(type)) : page(c, <SellerTypePage conf={cfg(c.env)} me={s.me} />);
+  // 物販は海外へ配送しないため、日本語以外のページからは出品できない
+  return isType(type) && !(type === 'goods' && c.env.LANG) ? formPage(c, s.me, blankListing(type)) : page(c, <SellerTypePage conf={cfg(c.env)} me={s.me} />);
 });
 
 seller.post('/seller/listings/new', async (c) => {
   const s = await needSeller(c);
   if (s instanceof Response) return s;
   const type = c.req.query('type') || '';
-  if (!isType(type)) return c.redirect('/seller/listings/new');
+  if (!isType(type) || (type === 'goods' && c.env.LANG)) return c.redirect('/seller/listings/new');
   const db = c.env.DB;
   // 大量出品への対策: 運営による停止・出品数の上限・24 時間あたりの上限
   if (s.seller.listing_blocked) return c.redirect('/seller/listings?e=blocked');

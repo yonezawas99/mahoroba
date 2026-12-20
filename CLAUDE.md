@@ -26,6 +26,7 @@ Claude Code がプロジェクト全体を通じて参照するインデック�
 - **公開ページ（トップ・一覧・詳細・出品者・固定ページ）は全員に同じ HTML を返してキャッシュする**。ログイン状態で変わる表示を入れない。会員まわりは `src/routes/member.tsx`（`no-store`）に置く
 - **出品者メニューのクエリは必ず自分の出品者 id で絞る**（`WHERE seller_id = ?`）。会員の出品は事前審査なしですぐ公開する（2026-12-06 方針変更）。問題のある出品は運営が公開停止にし、大量出品は出品者ごとの上限（`sellers.listing_limit` / `daily_limit`）と新規出品の停止（`listing_blocked`）で止める
 - **会員の利用停止・出品者の利用停止は理由を必須にし、`logAdmin()` で操作履歴に残す**。会員への連絡は `notify()`（通知 + メール）を使う
+- **多言語（10 言語）は `docs/多言語対応.md` に従う**。自動翻訳は入れない。コラム・運営の出品は、ユーザーから翻訳を頼まれたときに `scripts/i18n.mjs` で未訳の文だけを訳す（同時に複数を走らせない）。物販は海外へ配送しないため、日本語以外のページには出さない
 - **`public/` に非公開情報を置かない**（docs・SQL・.env）。`public/` は全て公開される
 - **ローカル実行は前提にしない**。確認は `npm run typecheck` と `npm run dry-run`、動作は本番（Workers Builds のデプロイ）で見る
 - **回答は簡潔に**。「作業の概要 / ユーザーが実施すること / 次のタスク」を短く書く。長い注意書きは書かない
@@ -41,6 +42,7 @@ Claude Code がプロジェクト全体を通じて参照するインデック�
 | [技術仕様書](docs/技術仕様書.md) | 構成・D1 スキーマ・環境変数・R2 キー規約・セキュリティ仕様・コスト方針・技術選定・データモデル（予定） |
 | [サイト構成](docs/サイト構成.md) | サイトマップと URL・ナビゲーション・ページ別の構成・制作の順番（Phase 1〜4）・配信方法 |
 | [デザインガイドライン](docs/デザインガイドライン.md) | 方向性・カラー・ロゴとコピー・フォント・UI の基本・商品カード・共通コンポーネント |
+| [多言語対応](docs/多言語対応.md) | 言語と URL・訳文の持ち方・物販の扱い・翻訳の手順 |
 | [画像の出典](docs/画像の出典.md) | 占い師の出品画像で使った著作権フリー素材の取得元とライセンス |
 | [商品ラインナップ調査](docs/商品ラインナップ調査.md) | ココナラ・メルカリ・Yahoo!オークションの調査結果と、まほろばのカテゴリー・出品への反映 |
 | [コラム設計](docs/コラム設計.md) | コラムの方針・テーマ・記事の型・URL・管理画面・運用（実装済み。1 本目を公開） |
@@ -101,6 +103,7 @@ Cloudflare Workers + Hono（TypeScript, hono/jsx SSR）/ Workers Assets（`publi
 | 公開ルート / ビュー | `src/routes/site.tsx`（探す・固定ページ）・`src/routes/member.tsx`（会員・購入希望・お問い合わせ）・`src/routes/seller.tsx`（出品者メニュー・メッセージ・通知）/ `src/views/site/*.tsx`（共通コンポーネントは `parts.tsx`） |
 | 会員セッション・トークン | `src/lib/member.ts` |
 | コラム | `src/lib/column.ts`（Markdown の変換・クエリ）/ `src/views/site/column.tsx` / `src/routes/admin/columns.tsx` / 挿絵は `public/assets/img/column/` |
+| 多言語 | `src/lib/i18n.ts`（文の区切り・置き換え）/ `src/index.ts`（`/en/…` の受け口・言語の判定・`/lang`）/ `scripts/i18n.mjs` |
 | 通知・操作履歴 / メッセージ | `src/lib/notify.ts`（`notify()`・`logAdmin()`）/ `src/lib/messages.ts` |
 | マーケットの定数・クエリ | `src/lib/market.ts` |
 | 管理ルート / ビュー | `src/routes/admin.tsx`・`src/routes/admin/*.tsx` / `src/views/admin.tsx` |

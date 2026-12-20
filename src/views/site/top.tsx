@@ -160,8 +160,24 @@ export const TopPage: FC<{ conf: Cfg; data: TopData }> = ({ conf, data }) => (
 );
 
 /** 未実装のページ・存在しないページ */
+/** 物販だけのページを日本語以外で開いたときの案内 */
+export const JapanOnlyPage: FC<{ conf: Cfg; path: string }> = ({ conf, path }) => (
+  <SiteLayout conf={conf} title="日本国内だけで販売している商品です" path={path} noindex>
+    <section class="section empty-state">
+      <div class="container">
+        <Icon name="logo-moon" class="empty-state__icon" />
+        <h1 class="empty-state__title">日本国内だけで販売している商品です</h1>
+        <p class="empty-state__text">天然石やお守りなどの商品は、海外への発送を行っていません。鑑定・祈祷・ヒーリングなどのサービスは、海外からもお申し込みいただけます。</p>
+        <a class="btn btn--primary" href="/explore">
+          サービスを探す
+        </a>
+      </div>
+    </section>
+  </SiteLayout>
+);
+
 export const NotFoundPage: FC<{ conf: Cfg; path: string }> = ({ conf, path }) => (
-  <SiteLayout conf={conf} title="ページが見つかりません" path={path} md={false}>
+  <SiteLayout conf={conf} title="ページが見つかりません" path={path} md={false} intl={false}>
     <section class="section empty-state">
       <div class="container">
         <Icon name="logo-moon" class="empty-state__icon" />

@@ -3,8 +3,9 @@
 import type { Child, FC } from 'hono/jsx';
 import type { Cfg } from '../../env';
 import type { CardListing, TopCategory, TopSeller, TopWish } from '../../lib/market';
-import { imageUrl, themeOf, TYPE_LABEL, yen } from '../../lib/market';
+import { GOODS_CATEGORIES, imageUrl, themeOf, TYPE_LABEL, yen } from '../../lib/market';
 import { MD_PATTERNS, mdUrl } from '../../lib/agent-paths';
+import { HREFLANG, LANGS, LANG_LIST } from '../../lib/i18n';
 
 /** アイコン。public/assets/img/icons.svg の symbol を参照する */
 export const Icon: FC<{ name: string; class?: string }> = ({ name, class: cls }) => (
@@ -41,12 +42,36 @@ export const NAV_CATEGORIES = [
   { href: '/column', label: 'コラム' },
 ];
 
-export const Header: FC = () => (
+/** 物販は海外へ配送しないため、日本語以外ではリンクを出さない */
+const isGoodsLink = (href: string) => GOODS_CATEGORIES.some((x) => href === `/categories/${x}`);
+const linksFor = <T extends { href: string }>(conf: Cfg, links: T[]): T[] => (conf.lang ? links.filter((l) => !isGoodsLink(l.href)) : links);
+
+/** 言語の切り替え。/lang が選んだ言語を覚えて、見ていたページの同じ言語版へ戻す（JavaScript なしで動く） */
+export const LanguageMenu: FC<{ conf: Cfg }> = ({ conf }) => (
+  <details class="lang-menu">
+    <summary class="lang-menu__button" aria-label="言語を選ぶ">
+      <Icon name="globe" />
+      <span class="lang-menu__current">{conf.lang ? LANGS[conf.lang] : '日本語'}</span>
+    </summary>
+    <ul class="lang-menu__list">
+      {[{ id: 'ja', label: '日本語', tag: 'ja' }, ...LANG_LIST.map((l) => ({ id: l as string, label: LANGS[l] as string, tag: HREFLANG[l] }))].map((l) => (
+        <li>
+          <a href={`/lang?set=${l.id}`} lang={l.tag} rel="nofollow" aria-current={(conf.lang || 'ja') === l.id ? 'true' : undefined}>
+            {l.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </details>
+);
+
+export const Header: FC<{ conf: Cfg }> = ({ conf }) => (
   <header class="header">
     <div class="header__main container">
       <Logo sub="スピリチュアルマーケットプレイス" />
       <SearchBar class="header__search" placeholder="占い・祈祷・天然石などを検索" />
       <nav class="header__actions" aria-label="会員メニュー">
+        <LanguageMenu conf={conf} />
         <a class="header__action" href="/favorites">
           <Icon name="heart" />
           <span>お気に入り</span>
@@ -71,7 +96,7 @@ export const Header: FC = () => (
     </div>
     <nav class="header__nav" aria-label="カテゴリー">
       <ul class="container">
-        {NAV_CATEGORIES.map((n) => (
+        {linksFor(conf, NAV_CATEGORIES).map((n) => (
           <li>
             <a href={n.href}>{n.label}</a>
           </li>
@@ -137,7 +162,7 @@ const FOOTER_COLUMNS = [
   },
 ];
 
-export const Footer: FC = () => (
+export const Footer: FC<{ conf: Cfg }> = ({ conf }) => (
   <footer class="footer">
     <div class="footer__inner container">
       <div class="footer__brand">
@@ -148,7 +173,7 @@ export const Footer: FC = () => (
         <nav class="footer__col" aria-label={col.title}>
           <h2 class="footer__title">{col.title}</h2>
           <ul>
-            {col.links.map((l) => (
+            {linksFor(conf, col.links).map((l) => (
               <li>
                 <a href={l.href}>{l.label}</a>
               </li>
@@ -157,6 +182,7 @@ export const Footer: FC = () => (
         </nav>
       ))}
     </div>
+    {conf.lang && <p class="footer__note container">商品の発送は日本国内に限るため、日本語以外のページでは、鑑定・祈祷・ヒーリングなどのサービスだけを掲載しています。</p>}
     <p class="footer__legal container">© 株式会社MELD</p>
   </footer>
 );
@@ -276,10 +302,10 @@ window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);
   </>
 );
 
-/** ogImage = 共有画像の URL（絶対 URL）。jsonLd = 構造化データ（記事ページなど） */
-export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; path: string; noindex?: boolean; turnstile?: boolean; ogImage?: string; ogType?: string; jsonLd?: unknown[]; md?: boolean; children?: Child }> = ({ conf, title, description, path, noindex, turnstile, ogImage, ogType, jsonLd, md, children }) => {
+/** intl = 日本語以外の版もあるか（物販だけのページは false）。ogImage = 共有画像の URL（絶対 URL）。jsonLd = 構造化データ（記事ページなど） */
+export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; path: string; noindex?: boolean; turnstile?: boolean; ogImage?: string; ogType?: string; jsonLd?: unknown[]; md?: boolean; intl?: boolean; children?: Child }> = ({ conf, title, description, path, noindex, turnstile, ogImage, ogType, jsonLd, md, intl = true, children }) => {
   // AI エージェント向けの Markdown 版（md 未指定は URL で判定。false で出さない）
-  const alt = !noindex && (md ?? MD_PATTERNS.some((r) => r.test(path)));
+  const alt = !conf.lang && !noindex && (md ?? MD_PATTERNS.some((r) => r.test(path)));
   const fullTitle = title ? `${title} | ${conf.siteName}` : `${conf.siteName} | あなたの願いが、見つかる場所。`;
   const desc = description || '占い・鑑定、祈祷・ヒーリング、天然石・パワーストーン、お守り・開運グッズを、恋愛・金運・仕事などの願いから探せるスピリチュアル専門のマーケットプレイス「まほろば」。';
   return (
@@ -291,14 +317,17 @@ export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; p
         <title>{fullTitle}</title>
         <meta name="description" content={desc} />
         {(!conf.indexable || noindex) && <meta name="robots" content="noindex, nofollow" />}
-        <link rel="canonical" href={`${conf.siteUrl}${path}`} />
+        <link rel="canonical" href={`${conf.siteUrl}${conf.prefix}${path}`} />
+        {!noindex && intl && <link rel="alternate" hreflang="ja" href={`${conf.siteUrl}${path}`} />}
+        {!noindex && intl && LANG_LIST.map((l) => <link rel="alternate" hreflang={HREFLANG[l]} href={`${conf.siteUrl}/${l}${path}`} />)}
+        {!noindex && intl && <link rel="alternate" hreflang="x-default" href={`${conf.siteUrl}${path}`} />}
         {alt && <link rel="alternate" type="text/markdown" href={`${conf.siteUrl}${mdUrl(path)}`} />}
         <meta property="og:title" content={fullTitle} />
         <meta property="og:description" content={desc} />
         <meta property="og:type" content={ogType || 'website'} />
         {ogImage && <meta property="og:image" content={ogImage} />}
         {ogImage && <meta name="twitter:card" content="summary_large_image" />}
-        <meta property="og:url" content={`${conf.siteUrl}${path}`} />
+        <meta property="og:url" content={`${conf.siteUrl}${conf.prefix}${path}`} />
         <meta name="theme-color" content="#241B30" />
         <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -312,9 +341,9 @@ export const SiteLayout: FC<{ conf: Cfg; title?: string; description?: string; p
       </head>
       <body>
         <a class="skip-link" href="#main">本文へ移動</a>
-        <Header />
+        <Header conf={conf} />
         <main id="main">{children}</main>
-        <Footer />
+        <Footer conf={conf} />
         <MobileBottomNavigation current={path} />
       </body>
     </html>

@@ -2,7 +2,7 @@
 import type { FC } from 'hono/jsx';
 import type { Cfg } from '../../env';
 import type { CardListing, Category, ListingData, ListingType, SellerProfile, Sort, Wish } from '../../lib/market';
-import { DETAIL_FIELDS, imageUrl, LISTING_TYPES, SORTS, themeOf, TYPE_LABEL, TYPE_LONG_LABEL, yen } from '../../lib/market';
+import { DETAIL_FIELDS, GOODS_CATEGORIES, imageUrl, LISTING_TYPES, SORTS, themeOf, TYPE_LABEL, TYPE_LONG_LABEL, yen } from '../../lib/market';
 import { Breadcrumbs, CategoryCard, FavoriteButton, Icon, NoPaymentNote, PageHead, ProductCard, SearchBar, SellerCard, SiteLayout, WishCategoryCard } from './parts';
 
 export type ListView = {
@@ -17,6 +17,8 @@ export type ListView = {
   chips: { href: string; label: string; current: boolean }[];
   items: CardListing[];
   next: string | null;
+  /** 大カテゴリーの slug（物販だけのカテゴリーかを見る） */
+  goodsRoot?: string;
 };
 
 const qs = (p: Record<string, string>) => {
@@ -30,7 +32,7 @@ const qs = (p: Record<string, string>) => {
 export const ListPage: FC<{ conf: Cfg; v: ListView }> = ({ conf, v }) => {
   const base = { q: v.q, type: v.type, sort: v.sort === 'new' ? '' : v.sort };
   return (
-    <SiteLayout conf={conf} title={v.q ? `「${v.q}」の検索結果` : v.title} path={v.path} noindex={!!v.q}>
+    <SiteLayout conf={conf} title={v.q ? `「${v.q}」の検索結果` : v.title} path={v.path} noindex={!!v.q} intl={!GOODS_CATEGORIES.includes(v.goodsRoot || '')}>
       <Breadcrumbs items={v.crumbs} />
       <PageHead title={v.q ? `「${v.q}」の検索結果` : v.title} lead={v.lead} />
       <div class="container list-page">
@@ -49,7 +51,7 @@ export const ListPage: FC<{ conf: Cfg; v: ListView }> = ({ conf, v }) => {
             <a class={`seg__item${v.type === '' ? ' is-current' : ''}`} href={v.path + qs({ ...base, type: '' })}>
               すべて
             </a>
-            {LISTING_TYPES.map((t) => (
+            {LISTING_TYPES.filter((t) => !conf.lang || t !== 'goods').map((t) => (
               <a class={`seg__item${v.type === t ? ' is-current' : ''}`} href={v.path + qs({ ...base, type: t })}>
                 {TYPE_LABEL[t]}
               </a>
@@ -163,7 +165,7 @@ export const ItemPage: FC<{ conf: Cfg; d: ListingData }> = ({ conf, d }) => {
   }
   const rows = DETAIL_FIELDS[l.type].filter((f) => details[f.key]);
   return (
-    <SiteLayout conf={conf} title={l.title} description={l.description.slice(0, 110)} path={`/items/${l.id}`}>
+    <SiteLayout conf={conf} title={l.title} description={conf.lang ? l.description : l.description.slice(0, 110)} path={`/items/${l.id}`} intl={l.type !== 'goods'}>
       <Breadcrumbs items={[...(l.parent_slug ? [{ href: `/categories/${l.parent_slug}`, label: l.parent_name || '' }] : []), { href: `/categories/${l.category_slug}`, label: l.category_name }, { label: l.title }]} />
       <article class={`item container theme-${themeOf(seller.theme)}`}>
         <div class="item__gallery">
@@ -188,6 +190,7 @@ export const ItemPage: FC<{ conf: Cfg; d: ListingData }> = ({ conf, d }) => {
             <FavoriteButton listingId={l.id} label />
           </div>
           <NoPaymentNote />
+          {conf.lang && <p class="note">このページは翻訳です。出品者とのやり取りや鑑定結果の文章は、日本語になる場合があります。対応できる言語は、お申し込みのときにメッセージでご確認ください。</p>}
           <SellerBox conf={conf} seller={seller} />
         </div>
         <div class="item__detail">
@@ -255,7 +258,7 @@ export const ItemPage: FC<{ conf: Cfg; d: ListingData }> = ({ conf, d }) => {
 export const SellerPage: FC<{ conf: Cfg; seller: SellerProfile; items: CardListing[]; next: string | null }> = ({ conf, seller, items, next }) => {
   const avatar = imageUrl(conf, seller.avatar_key);
   return (
-    <SiteLayout conf={conf} title={`${seller.name}${seller.specialty ? `（${seller.specialty}）` : ''}`} description={seller.bio.slice(0, 110)} path={`/sellers/${seller.id}`}>
+    <SiteLayout conf={conf} title={`${seller.name}${seller.specialty ? `（${seller.specialty}）` : ''}`} description={conf.lang ? seller.bio : seller.bio.slice(0, 110)} path={`/sellers/${seller.id}`} intl={!!seller.has_service}>
       <Breadcrumbs items={[{ href: '/sellers', label: '出品者' }, { label: seller.name }]} />
       <div class={`seller-page theme-${themeOf(seller.theme)}`}>
         <header class="seller-hero">

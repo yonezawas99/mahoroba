@@ -1,5 +1,7 @@
 // Worker のバインディング・環境変数・コンテキスト変数の型定義と、既定値付きの設定読み出し
 
+import type { Lang } from './lib/i18n';
+
 export type Bindings = {
   DB: D1Database;
   IMAGES: R2Bucket;
@@ -18,6 +20,9 @@ export type Bindings = {
   GTM_ID?: string;
   /** IndexNow のキー（公開値・32 桁の 16 進数。未設定なら src/lib/indexnow.ts の既定値） */
   INDEXNOW_KEY?: string;
+
+  /** 表示中の言語。src/index.ts が /en/… などの URL のときだけ入れる（環境変数ではない） */
+  LANG?: Lang;
 
   // シークレット
   TURNSTILE_SECRET_KEY?: string;
@@ -53,7 +58,11 @@ const trimSlash = (s: string) => s.replace(/\/+$/, '');
 
 /** 環境変数を既定値付きで読む */
 export function cfg(env: Bindings) {
+  const lang: Lang | '' = env.LANG || '';
   return {
+    /** 表示中の言語（'' = 日本語）と、URL の先頭に付ける部分 */
+    lang,
+    prefix: lang ? `/${lang}` : '',
     siteUrl: trimSlash(env.SITE_URL || 'https://mahoroba.page'),
     siteName: env.SITE_NAME || 'まほろば',
     imageBaseUrl: trimSlash(env.IMAGE_BASE_URL || 'https://img.mahoroba.page'),

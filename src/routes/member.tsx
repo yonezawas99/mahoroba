@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env';
 import { cfg } from '../env';
+import { translateTexts } from '../lib/i18n';
 import { isLocked, recordAttempt, sameOrigin } from '../lib/auth';
 import type { CardListing } from '../lib/market';
 import { REPORT_REASONS, yen } from '../lib/market';
@@ -35,6 +36,7 @@ import {
   requestOpen,
   SignupPage,
 } from '../views/site/member';
+import { JapanOnlyPage } from '../views/site/top';
 import { html, notFound } from './site';
 
 export const member = new Hono<AppEnv>();
@@ -45,6 +47,11 @@ export const page = async (c: C, node: unknown, status: 200 | 400 | 403 | 404 = 
   c.header('Cache-Control', 'no-store');
   return c.html(await html(node), status);
 };
+/** 表示中の言語に訳して会員にメールを送る */
+async function mailMember(c: C, to: string, subject: string, text: string) {
+  const [s, t] = await translateTexts(c.env.DB, c.env.LANG, [subject, text]);
+  return sendMail(c.env, { to: [to], subject: s, text: t });
+}
 export const str = (b: Body, k: string, max = 2000): string => (typeof b[k] === 'string' ? (b[k] as string).trim().slice(0, max) : '');
 /** ログイン後の戻り先。サイト内のパスだけを許す */
 const safeNext = (s: string | undefined): string => (s && /^\/[A-Za-z0-9\-_/?=&%.~]*$/.test(s) && !s.startsWith('//') ? s.slice(0, 200) : '/account');
@@ -70,11 +77,7 @@ export async function need(c: C): Promise<Member | Response> {
 async function sendVerifyMail(c: C, userId: number, email: string) {
   const conf = cfg(c.env);
   const token = await issueToken(c.env.DB, userId, 'verify', 60 * 24);
-  return sendMail(c.env, {
-    to: [email],
-    subject: `【${conf.siteName}】メールアドレスの確認`,
-    text: `${conf.siteName} にご登録いただきありがとうございます。\n下のリンクを開いて、メールアドレスの確認を完了してください（24 時間有効）。\n\n${conf.siteUrl}/verify?token=${token}\n\nお心当たりがない場合は、このメールを破棄してください。`,
-  });
+  return mailMember(c, email, `【${conf.siteName}】メールアドレスの確認`, `${conf.siteName} にご登録いただきありがとうございます。\n下のリンクを開いて、メールアドレスの確認を完了してください（24 時間有効）。\n\n${conf.siteUrl}/verify?token=${token}\n\nお心当たりがない場合は、このメールを破棄してください。`);
 }
 
 // ---------- ログイン・登録 ----------
@@ -99,7 +102,7 @@ member.post('/login', async (c) => {
   if (!row || !ok) return fail('メールアドレスまたはパスワードが違います。');
   // 利用停止は、本人（パスワードが合っている人）にだけ伝える
   if (row.status !== 'active') return fail('このアカウントは利用を停止しています。お心当たりがない場合は、お問い合わせフォームからご連絡ください。');
-  await c.env.DB.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(nowIso(), row.id).run();
+  await c.env.DB.prepare('UPDATE users SET last_login_at = ?, lang = ? WHERE id = ?').bind(nowIso(), c.env.LANG || '', row.id).run();
   await createMemberSession(c, row.id);
   return c.redirect(next);
 });
@@ -124,8 +127,8 @@ member.post('/signup', async (c) => {
   if (!errors.length && !(await turnstileOk(c, b))) errors.push('確認に失敗しました。もう一度お試しください。');
   if (!errors.length && (await c.env.DB.prepare('SELECT 1 AS x FROM users WHERE email = ?').bind(v.email).first())) errors.push('このメールアドレスは登録できません。登録済みの場合はログインしてください。');
   if (errors.length) return page(c, <SignupPage conf={cfg(c.env)} next={next} v={v} errors={errors} />, 400);
-  const res = await c.env.DB.prepare('INSERT INTO users (email, password_hash, display_name) VALUES (?, ?, ?)')
-    .bind(v.email, await hashPassword(password), v.display_name)
+  const res = await c.env.DB.prepare('INSERT INTO users (email, password_hash, display_name, lang) VALUES (?, ?, ?, ?)')
+    .bind(v.email, await hashPassword(password), v.display_name, c.env.LANG || '')
     .run();
   const id = Number(res.meta.last_row_id);
   await createMemberSession(c, id);
@@ -163,7 +166,7 @@ member.post('/password/reset', async (c) => {
   if (row) {
     const token = await issueToken(c.env.DB, row.id, 'reset', 60);
     c.executionCtx.waitUntil(
-      sendMail(c.env, { to: [email], subject: `【${conf.siteName}】パスワードの再設定`, text: `下のリンクから新しいパスワードを設定してください（1 時間有効）。\n\n${conf.siteUrl}/password/new?token=${token}\n\nお心当たりがない場合は、このメールを破棄してください。` })
+      mailMember(c, email, `【${conf.siteName}】パスワードの再設定`, `下のリンクから新しいパスワードを設定してください（1 時間有効）。\n\n${conf.siteUrl}/password/new?token=${token}\n\nお心当たりがない場合は、このメールを破棄してください。`)
     );
   }
   // 登録の有無は画面に出さない
@@ -319,10 +322,10 @@ member.post('/favorites/toggle', async (c) => {
 // ---------- 購入希望（決済なし。購入の意思を伝える仮の申し込み） ----------
 const REQ = `SELECT r.id, r.status, r.message, r.created_at, l.id AS listing_id, l.title, l.price, l.image_key, s.name AS seller_name
    FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN sellers s ON s.id = r.seller_id`;
-type Item = { id: number; title: string; price: number; image_key: string | null; seller_id: number; seller_name: string; is_managed: number; seller_user_id: number | null };
+type Item = { id: number; type: string; title: string; price: number; image_key: string | null; seller_id: number; seller_name: string; is_managed: number; seller_user_id: number | null };
 const findItem = (db: D1Database, id: number) =>
   db
-    .prepare("SELECT l.id, l.title, l.price, l.image_key, s.id AS seller_id, s.name AS seller_name, s.is_managed, s.user_id AS seller_user_id FROM listings l JOIN sellers s ON s.id = l.seller_id WHERE l.id = ? AND l.status = 'published' AND s.status = 'active'")
+    .prepare("SELECT l.id, l.type, l.title, l.price, l.image_key, s.id AS seller_id, s.name AS seller_name, s.is_managed, s.user_id AS seller_user_id FROM listings l JOIN sellers s ON s.id = l.seller_id WHERE l.id = ? AND l.status = 'published' AND s.status = 'active'")
     .bind(id)
     .first<Item>();
 
@@ -342,6 +345,8 @@ member.get('/requests/new', async (c) => {
   if (me instanceof Response) return me;
   const item = await findItem(c.env.DB, Number(c.req.query('item')));
   if (!item) return notFound(c);
+  // 物販は海外へ配送しないため、日本語以外のページからは申し込めない
+  if (item.type === 'goods' && c.env.LANG) return page(c, <JapanOnlyPage conf={cfg(c.env)} path="/requests/new" />, 400);
   if (!me.email_verified_at) return page(c, <MessagePage conf={cfg(c.env)} path="/requests/new" title="メールアドレスの確認が必要です" text="購入希望を送るには、登録時にお送りしたメールのリンクを開いて、メールアドレスの確認を完了してください。" link={{ href: '/account', label: 'マイページへ' }} />);
   return page(c, <RequestNewPage conf={cfg(c.env)} item={item} />);
 });
@@ -352,6 +357,8 @@ member.post('/requests/new', async (c) => {
   const b = (await c.req.parseBody()) as Body;
   const item = await findItem(c.env.DB, Number(str(b, 'listing_id', 12)));
   if (!item) return notFound(c);
+  // 物販は海外へ配送しないため、日本語以外のページからは申し込めない
+  if (item.type === 'goods' && c.env.LANG) return page(c, <JapanOnlyPage conf={cfg(c.env)} path="/requests/new" />, 400);
   if (!me.email_verified_at) return c.redirect(`/requests/new?item=${item.id}`);
   if (item.seller_user_id === me.id) return page(c, <RequestNewPage conf={cfg(c.env)} item={item} errors={['ご自身の出品には購入希望を送れません。']} />, 400);
   const message = str(b, 'message', 1000);
@@ -368,7 +375,7 @@ member.post('/requests/new', async (c) => {
   const summary = `商品・サービス: ${item.title}\n出品者: ${item.seller_name}\n価格: ${yen(item.price)}\n伝えた内容:\n${message || '（なし）'}`;
   c.executionCtx.waitUntil(
     Promise.all([
-      sendMail(c.env, { to: [me.email], subject: `【${conf.siteName}】購入希望を受け付けました`, text: `${me.display_name} 様\n\n購入希望を受け付けました。内容を確認のうえ、ご連絡します。\n現在は先行公開中のため、お支払いは発生しません。\n\n${summary}\n\n${conf.siteUrl}/requests/${id}` }),
+      mailMember(c, me.email, `【${conf.siteName}】購入希望を受け付けました`, `${me.display_name} 様\n\n購入希望を受け付けました。内容を確認のうえ、ご連絡します。\n現在は先行公開中のため、お支払いは発生しません。\n\n${summary}\n\n${conf.siteUrl}/requests/${id}`),
       adminEmails(c.env.DB).then((to) =>
         to.length
           ? sendMail(c.env, { to, replyTo: me.email, subject: `【${conf.siteName} 管理】購入希望が届きました${item.is_managed ? '（運営代行）' : ''}`, text: `購入希望者: ${me.display_name} <${me.email}>\n${summary}\n\n${conf.siteUrl}/mahoroba_admin/requests/${id}` })

@@ -2,6 +2,7 @@
 import type { Context } from 'hono';
 import type { AppEnv } from '../env';
 import { cfg } from '../env';
+import { translateTexts } from './i18n';
 import { sendMail } from './ses';
 
 export type Note = { kind: 'message' | 'request' | 'review' | 'admin' | 'info'; title: string; body?: string; link?: string };
@@ -20,14 +21,14 @@ export async function notify(c: Context<AppEnv>, userId: number | null | undefin
   if (opts.mail === false) return;
   c.executionCtx.waitUntil(
     (async () => {
-      const u = await db.prepare('SELECT email, display_name, mail_notify FROM users WHERE id = ? AND deleted_at IS NULL').bind(userId).first<{ email: string; display_name: string; mail_notify: number }>();
+      const u = await db.prepare('SELECT email, display_name, mail_notify, lang FROM users WHERE id = ? AND deleted_at IS NULL').bind(userId).first<{ email: string; display_name: string; mail_notify: number; lang: string }>();
       if (!u || (!u.mail_notify && !opts.force)) return;
       const conf = cfg(c.env);
-      await sendMail(c.env, {
-        to: [u.email],
-        subject: `【${conf.siteName}】${n.title}`,
-        text: `${u.display_name || '会員'} 様\n\n${n.title}\n${n.body ? `\n${n.body}\n` : ''}${n.link ? `\n${conf.siteUrl}${n.link}\n` : ''}\n--\n${conf.siteName}\nメール通知は、マイページの「設定」から止められます。`,
-      });
+      const [subject, text] = await translateTexts(db, u.lang, [
+        `【${conf.siteName}】${n.title}`,
+        `${u.display_name || '会員'} 様\n\n${n.title}\n${n.body ? `\n${n.body}\n` : ''}${n.link ? `\n${conf.siteUrl}${n.link}\n` : ''}\n--\n${conf.siteName}\nメール通知は、マイページの「設定」から止められます。`,
+      ]);
+      await sendMail(c.env, { to: [u.email], subject, text });
     })()
   );
 }
