@@ -131,6 +131,8 @@ export const TopPage: FC<{ conf: Cfg; data: TopData }> = ({ conf, data }) => (
           あなたの特別な力や作品を、
           <br class="sp-only" />
           必要としている誰かへ。
+          <br />
+          鑑定・祈祷は、海外からの購入希望も受け取れます。
         </p>
         <a class="btn btn--gold btn--lg" href="/seller/start">
           無料で出品する
