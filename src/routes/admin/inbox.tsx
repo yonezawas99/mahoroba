@@ -6,6 +6,8 @@ import { REQUEST_STATUS, yen } from '../../lib/market';
 import { cfg } from '../../env';
 import { cleanBody } from '../../lib/messages';
 import { logAdmin, notify } from '../../lib/notify';
+import type { OfferValues } from '../../lib/offers';
+import { OFFER_BODY_MAX, OFFER_DAYS, canOffer, createOffer, offerDate, offerLabel, offerListings, offerLive, readOffer, requestOffers, withdrawOffer } from '../../lib/offers';
 import { nowIso } from '../../lib/util';
 import { Badge, Csrf, MessageLog, Pager, Row, Tabs, dateJst } from '../../views/admin';
 import type { Body, C } from './common';
@@ -43,8 +45,8 @@ inbox.get('/requests', async (c) => {
   }
   const [{ results }, counts] = await Promise.all([
     c.env.DB.prepare(
-      `SELECT r.id, r.status, r.message, r.created_at, l.id AS listing_id, l.title, l.price, u.email AS buyer_email, u.display_name AS buyer_name, s.name AS seller_name, s.is_managed
-         FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id JOIN sellers s ON s.id = r.seller_id
+      `SELECT r.id, r.status, r.message, r.created_at, l.id AS listing_id, l.title, COALESCE(o.price, l.price) AS price, u.email AS buyer_email, u.display_name AS buyer_name, s.name AS seller_name, s.is_managed
+         FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id JOIN sellers s ON s.id = r.seller_id LEFT JOIN offers o ON o.id = r.offer_id
         WHERE ${where.join(' AND ')} ORDER BY r.id DESC LIMIT ?`
     )
       .bind(...binds, PER_PAGE + 1)
@@ -111,19 +113,23 @@ inbox.get('/requests', async (c) => {
 const findRequest = (db: D1Database, id: number) =>
   db
     .prepare(
-      `SELECT r.id, r.status, r.message, r.admin_note, r.created_at, r.updated_at, l.id AS listing_id, l.title, l.price, u.id AS buyer_id, u.email AS buyer_email, u.display_name AS buyer_name, s.id AS seller_id, s.name AS seller_name, s.is_managed, s.user_id AS seller_user_id
-         FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id JOIN sellers s ON s.id = r.seller_id WHERE r.id = ?`
+      `SELECT r.id, r.status, r.message, r.admin_note, r.created_at, r.updated_at, l.id AS listing_id, l.title, COALESCE(o.price, l.price) AS price, o.body AS offer_body, u.id AS buyer_id, u.email AS buyer_email, u.display_name AS buyer_name, s.id AS seller_id, s.name AS seller_name, s.is_managed, s.user_id AS seller_user_id
+         FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id JOIN sellers s ON s.id = r.seller_id LEFT JOIN offers o ON o.id = r.offer_id WHERE r.id = ?`
     )
     .bind(id)
-    .first<RequestRow & { admin_note: string; updated_at: string; seller_id: number; buyer_id: number; seller_user_id: number | null }>();
+    .first<RequestRow & { admin_note: string; updated_at: string; seller_id: number; buyer_id: number; seller_user_id: number | null; offer_body: string | null }>();
 
-inbox.get('/requests/:id{[0-9]+}', async (c) => {
+inbox.get('/requests/:id{[0-9]+}', (c) => requestPage(c));
+
+async function requestPage(c: C, offerErrors?: string[], v?: OfferValues) {
   const r = await findRequest(c.env.DB, Number(c.req.param('id')));
   if (!r) return back(c, '/requests', 'notfound');
   const msgs = await adminThread(c.env.DB, { requestId: r.id });
   const conf = cfg(c.env);
   // 会員がいない出品者（運営が作成）と運営代行の出品者は、運営が出品者として返信する
   const asSeller = !!r.is_managed || !r.seller_user_id;
+  const [offers, listings] = await Promise.all([requestOffers(c.env.DB, r.id), asSeller ? offerListings(c.env.DB, r.seller_id) : []]);
+  const newOffer = asSeller && canOffer(r.status) && !offers.some(offerLive) && listings.length > 0;
   return adminPage(
     c,
     `購入希望 #${r.id}`,
@@ -147,6 +153,12 @@ inbox.get('/requests/:id{[0-9]+}', async (c) => {
             </dd>
             <dt>伝えられた内容</dt>
             <dd class="pre">{r.message || '（なし）'}</dd>
+            {r.offer_body && (
+              <>
+                <dt>専用オファーの内容</dt>
+                <dd class="pre">{r.offer_body}</dd>
+              </>
+            )}
             <dt>申込日時</dt>
             <dd>{dateJst(r.created_at)}</dd>
             <dt>更新日時</dt>
@@ -174,6 +186,81 @@ inbox.get('/requests/:id{[0-9]+}', async (c) => {
             </div>
           </form>
         </section>
+        {(offers.length > 0 || newOffer) && (
+          <section class="panel" id="offers">
+            <h2 class="panel__title">専用オファー</h2>
+            {offers.map((o) => (
+              <>
+                <dl class="detail">
+                  <dt>状態</dt>
+                  <dd>{offerLabel(o)}</dd>
+                  <dt>出品</dt>
+                  <dd>
+                    <a href={`${ADMIN_BASE}/listings/${o.listing_id}`}>{o.title}</a>
+                  </dd>
+                  <dt>価格</dt>
+                  <dd>{yen(o.price)}</dd>
+                  <dt>内容</dt>
+                  <dd class="pre">{o.body}</dd>
+                  <dt>有効期限</dt>
+                  <dd>{offerDate(o.expires_at)}</dd>
+                  {o.new_request_id && (
+                    <>
+                      <dt>成立した購入希望</dt>
+                      <dd>
+                        <a href={`${ADMIN_BASE}/requests/${o.new_request_id}`}>#{o.new_request_id}</a>
+                      </dd>
+                    </>
+                  )}
+                </dl>
+                {asSeller && offerLive(o) && (
+                  <form method="post" action={`${ADMIN_BASE}/requests/${r.id}/offers/${o.id}/withdraw`}>
+                    <Csrf token={c.get('session').csrf_token} />
+                    <button type="submit" class="btn">
+                      オファーを取り下げる
+                    </button>
+                  </form>
+                )}
+              </>
+            ))}
+            {newOffer && (
+              <form method="post" action={`${ADMIN_BASE}/requests/${r.id}/offers`} class="form">
+                <Csrf token={c.get('session').csrf_token} />
+                <Row label="オファーする出品" hint={`出品者「${r.seller_name}」として、この購入希望者だけに個別の価格で提案します（代行）。`}>
+                  <select name="listing_id">
+                    {listings.map((l) => (
+                      <option value={l.id} selected={v?.listing_id === l.id}>
+                        {l.title}（{yen(l.price)}）
+                      </option>
+                    ))}
+                  </select>
+                </Row>
+                <Row label="この方への価格（円）">
+                  <input type="text" name="price" inputmode="numeric" maxlength={9} value={v?.price ?? ''} required />
+                </Row>
+                <Row label="有効期限">
+                  <select name="days">
+                    {OFFER_DAYS.map((d) => (
+                      <option value={d} selected={d === (v?.days ?? 7)}>
+                        {d} 日後まで
+                      </option>
+                    ))}
+                  </select>
+                </Row>
+                <Row label="オファーの内容" hint="提供する内容と納品の目安。1,000 字まで。見送られたあとは、相手からメッセージが届くまで次のオファーは送れません。">
+                  <textarea name="body" rows={6} maxlength={OFFER_BODY_MAX} required>
+                    {v?.body ?? ''}
+                  </textarea>
+                </Row>
+                <div class="form__actions">
+                  <button type="submit" class="btn btn--primary">
+                    オファーを送る
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
       </div>
       <aside class="edit-layout__side">
         <form method="post" action={`${ADMIN_BASE}/requests/${r.id}`} class="form panel">
@@ -200,9 +287,10 @@ inbox.get('/requests/:id{[0-9]+}', async (c) => {
           </div>
         </form>
       </aside>
-    </div>
+    </div>,
+    { errors: offerErrors, status: offerErrors ? 400 : 200 }
   );
-});
+}
 
 inbox.post('/requests/:id{[0-9]+}', async (c) => {
   const id = Number(c.req.param('id'));
@@ -235,6 +323,28 @@ inbox.post('/requests/:id{[0-9]+}/message', async (c) => {
   await notify(c, r.buyer_id, { kind: 'message', title: `${from}からメッセージが届きました`, body: `「${r.title}」の購入希望について`, link: `/requests/${id}#thread` });
   if (!asSeller) await notify(c, r.seller_user_id, { kind: 'message', title: '運営からメッセージが届きました', body: `「${r.title}」の購入希望について`, link: `/seller/requests/${id}#thread` });
   return back(c, `/requests/${id}`, 'sent');
+});
+
+// 運営 → 専用オファー（運営代行の出品者・会員のいない出品者の分だけ）
+inbox.post('/requests/:id{[0-9]+}/offers', async (c) => {
+  const r = await findRequest(c.env.DB, Number(c.req.param('id')));
+  if (!r || (!r.is_managed && r.seller_user_id)) return back(c, '/requests', 'notfound');
+  const v = readOffer(await c.req.parseBody());
+  const res = await createOffer(c.env.DB, r, v, c.get('user').id);
+  if ('errors' in res) return requestPage(c, res.errors, v);
+  await logAdmin(c, '専用オファーを送信（代行）', 'request', r.id, `${res.title} ${yen(Number(v.price))}`);
+  await notify(c, r.buyer_id, { kind: 'request', title: `${r.seller_name} さんから専用オファーが届きました`, body: `商品・サービス: ${res.title}\n価格: ${yen(Number(v.price))}\n有効期限: ${offerDate(res.expires_at)}`, link: `/requests/${r.id}#offers` });
+  return back(c, `/requests/${r.id}`, 'sent');
+});
+
+inbox.post('/requests/:id{[0-9]+}/offers/:offer{[0-9]+}/withdraw', async (c) => {
+  const r = await findRequest(c.env.DB, Number(c.req.param('id')));
+  if (!r || (!r.is_managed && r.seller_user_id)) return back(c, '/requests', 'notfound');
+  if (await withdrawOffer(c.env.DB, r.seller_id, r.id, Number(c.req.param('offer')))) {
+    await logAdmin(c, '専用オファーを取り下げ（代行）', 'request', r.id);
+    await notify(c, r.buyer_id, { kind: 'request', title: `${r.seller_name} さんが専用オファーを取り下げました`, link: `/requests/${r.id}#offers` });
+  }
+  return back(c, `/requests/${r.id}`, 'saved');
 });
 
 // ============================================================

@@ -149,7 +149,7 @@ users.get('/:id{[0-9]+}', async (c) => {
                 (SELECT COUNT(*) FROM user_sessions WHERE user_id = ? AND expires_at > ?) AS sessions`
       )
       .bind(id, id, id, id, id, nowIso()),
-    db.prepare('SELECT r.id, r.status, r.created_at, l.title, l.price, s.name AS seller_name FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN sellers s ON s.id = r.seller_id WHERE r.buyer_id = ? ORDER BY r.id DESC LIMIT 10').bind(id),
+    db.prepare('SELECT r.id, r.status, r.created_at, l.title, COALESCE(o.price, l.price) AS price, s.name AS seller_name FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN sellers s ON s.id = r.seller_id LEFT JOIN offers o ON o.id = r.offer_id WHERE r.buyer_id = ? ORDER BY r.id DESC LIMIT 10').bind(id),
     db.prepare('SELECT ip, success, created_at FROM login_attempts WHERE username = ? ORDER BY id DESC LIMIT 10').bind(`m:${u.email}`.slice(0, 64)),
     db.prepare("SELECT g.action, g.detail, g.created_at, COALESCE(NULLIF(a.display_name, ''), a.username) AS admin_name FROM admin_logs g LEFT JOIN admin_users a ON a.id = g.admin_id WHERE g.target_type = 'user' AND g.target_id = ? ORDER BY g.id DESC LIMIT 20").bind(id),
     db.prepare("SELECT id, reason, status, created_at FROM reports WHERE target_type = 'user' AND target_id = ? ORDER BY id DESC LIMIT 10").bind(id),

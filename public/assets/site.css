@@ -305,3 +305,42 @@ html:not([lang="ja"]) .section-heading__title,html:not([lang="ja"]) .section-hea
   .column-body>section{padding:1.75rem 32px 1.25rem}
   .column-faq,.column-about{padding-inline:32px}
 }
+
+/* Dedicated offers */
+.offers{margin-top:2rem;padding-top:1.5rem;border-top:1px solid var(--line)}
+.offers__title{margin:0 0 .55rem;font:600 1.15rem/1.4 "Shippori Mincho",serif}
+.offers__lead{margin:0 0 1rem;color:var(--c-muted);font-size:.8rem}
+.offer{min-width:0;margin:0 0 12px;padding:1rem;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--c-white)}
+.offer--live{border-color:var(--c-lavender);box-shadow:0 0 0 1px rgba(189,165,222,.22)}
+.offer__head{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:0 0 .65rem}
+.offer__price{flex:none;color:var(--c-wine);font-size:1.45rem;line-height:1.2}
+.offer__title{margin:0 0 .45rem;font-weight:700}
+.offer__body{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.offer__meta{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.2rem .7rem;margin:.9rem 0 0;color:var(--c-muted);font-size:.72rem}
+.offer__meta dt,.offer__meta dd{margin:0}
+.offer__meta dt{font-weight:700}
+.offer__actions{display:flex;flex-direction:column;gap:.55rem;margin-top:1rem}
+.offer__actions form,.offer>form{width:100%;margin:0}
+.offer__actions .btn,.offer>form .btn{width:100%;min-height:44px}
+.offers{scroll-margin-top:140px}
+.offer .btn--ghost{color:var(--c-plum);background:var(--c-white);border:1px solid var(--c-lavender)}
+.offer .btn--ghost:hover{background:var(--c-pale)}
+.offer>.btn,.offer>form{margin-top:1rem}
+.status--offer-live{color:#604781;background:#e8def5}
+.status--offer-accepted{color:#604781;background:#e8def5}
+.status--offer-closed{color:#67666d;background:#e9eaee}
+.offer-new{margin-top:1rem;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--c-white)}
+.offer-new summary{display:flex;align-items:center;min-height:44px;padding:.55rem .85rem;color:var(--c-plum);font-weight:700;cursor:pointer;list-style:none}
+.offer-new summary::-webkit-details-marker{display:none}
+.offer-new summary:after{content:"＋";margin-left:auto;color:var(--c-muted);font-size:1.1rem}
+.offer-new[open] summary{border-bottom:1px solid var(--line)}
+.offer-new[open] summary:after{content:"−"}
+.offer-new .form{margin:0;padding:1rem}
+.offer-new select{max-width:100%}
+.request-row__offer{display:block;margin-top:.2rem;color:#604781;font-size:.7rem;font-weight:700}
+
+@media (min-width:600px){
+  .offer{padding:1.15rem 1.25rem}
+  .offer__actions{flex-direction:row}
+  .offer__actions form{flex:1;min-width:0}
+}

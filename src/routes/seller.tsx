@@ -6,11 +6,13 @@ import type { AppEnv } from '../env';
 import { cfg } from '../env';
 import { saveImage } from '../lib/images';
 import type { ListingStatus, ListingType } from '../lib/market';
-import { DETAIL_FIELDS, LISTING_TYPES, REQUEST_STATUS, loadTaxonomy, themeOf } from '../lib/market';
+import { DETAIL_FIELDS, LISTING_TYPES, REQUEST_STATUS, loadTaxonomy, themeOf, yen } from '../lib/market';
 import type { Member } from '../lib/member';
 import { adminEmails, loadMember } from '../lib/member';
 import { cleanBody, overDailyLimit, requestThread, supportThread } from '../lib/messages';
 import { notify } from '../lib/notify';
+import type { OfferValues } from '../lib/offers';
+import { createOffer, offerDate, offerListings, readOffer, requestOffers, withdrawOffer } from '../lib/offers';
 import { sendMail } from '../lib/ses';
 import { digits, nowIso } from '../lib/util';
 import { MessagePage, requestOpen } from '../views/site/member';
@@ -51,6 +53,8 @@ const NOTICE: Record<string, string> = {
   resumed: '出品を再開しました。',
   deleted: '削除しました。',
   status: '状態を更新しました。',
+  offered: 'オファーを送りました。',
+  withdrawn: 'オファーを取り下げました。',
 };
 const notice = (c: C) => NOTICE[c.req.query('m') || ''];
 
@@ -401,8 +405,8 @@ seller.post('/seller/listings/:id{[0-9]{1,10}}/delete', async (c) => {
 // ============================================================
 // 届いた購入希望（出品者側）
 // ============================================================
-const SREQ = `SELECT r.id, r.status, r.message, r.created_at, r.buyer_id, l.id AS listing_id, l.title, l.price, l.image_key, u.display_name AS buyer_name
-   FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id`;
+const SREQ = `SELECT r.id, r.status, r.message, r.created_at, r.buyer_id, l.id AS listing_id, l.title, COALESCE(o.price, l.price) AS price, o.body AS offer_body, l.image_key, u.display_name AS buyer_name
+   FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.buyer_id LEFT JOIN offers o ON o.id = r.offer_id`;
 type SReq = SellerRequestRow & { buyer_id: number };
 
 seller.get('/seller/requests', async (c) => {
@@ -420,13 +424,18 @@ seller.get('/seller/requests', async (c) => {
   return page(c, <SellerRequestsPage conf={cfg(c.env)} me={s.me} rows={rows} status={filtered ? status : ''} next={results.length > 20 ? rows[rows.length - 1].id : null} />);
 });
 
+const offerProps = async (db: D1Database, sellerId: number, requestId: number, v?: OfferValues) => {
+  const [offers, listings] = await Promise.all([requestOffers(db, requestId), offerListings(db, sellerId)]);
+  return { offers, listings, v };
+};
+
 const findSReq = (db: D1Database, sellerId: number, id: number) => db.prepare(`${SREQ} WHERE r.id = ? AND r.seller_id = ?`).bind(id, sellerId).first<SReq>();
 
 seller.get('/seller/requests/:id{[0-9]{1,10}}', async (c) => {
   const s = await needSeller(c);
   if (s instanceof Response) return s;
   const r = await findSReq(c.env.DB, s.seller.id, Number(c.req.param('id')));
-  return r ? page(c, <SellerRequestDetailPage conf={cfg(c.env)} me={s.me} r={r} msgs={await requestThread(c.env.DB, r.id)} notice={notice(c)} />) : notFound(c);
+  return r ? page(c, <SellerRequestDetailPage conf={cfg(c.env)} me={s.me} r={r} msgs={await requestThread(c.env.DB, r.id)} offer={await offerProps(c.env.DB, s.seller.id, r.id)} notice={notice(c)} />) : notFound(c);
 });
 
 seller.post('/seller/requests/:id{[0-9]{1,10}}/status', async (c) => {
@@ -453,10 +462,34 @@ seller.post('/seller/requests/:id{[0-9]{1,10}}/messages', async (c) => {
   if (!requestOpen(r.status)) errors.push('この購入希望は終了しているため、メッセージは送れません。');
   else if (!body) errors.push('メッセージを入力してください');
   else if (await overDailyLimit(db, s.me.id)) errors.push('1 日に送れるメッセージの上限に達しました。時間をおいてからお試しください。');
-  if (errors.length || !body) return page(c, <SellerRequestDetailPage conf={cfg(c.env)} me={s.me} r={r} msgs={await requestThread(db, r.id)} errors={errors} />, 400);
+  if (errors.length || !body) return page(c, <SellerRequestDetailPage conf={cfg(c.env)} me={s.me} r={r} msgs={await requestThread(db, r.id)} offer={await offerProps(db, s.seller.id, r.id)} errors={errors} />, 400);
   await db.prepare("INSERT INTO messages (request_id, sender, author_user_id, body) VALUES (?, 'seller', ?, ?)").bind(r.id, s.me.id, body).run();
   await notify(c, r.buyer_id, { kind: 'message', title: `${s.seller.name} さんからメッセージが届きました`, body: `「${r.title}」の購入希望について`, link: `/requests/${r.id}#thread` });
   return c.redirect(`/seller/requests/${r.id}?m=sentmsg#thread`);
+});
+
+// 専用オファー: 送る / 取り下げる
+seller.post('/seller/requests/:id{[0-9]{1,10}}/offers', async (c) => {
+  const s = await needSeller(c);
+  if (s instanceof Response) return s;
+  const db = c.env.DB;
+  const r = await findSReq(db, s.seller.id, Number(c.req.param('id')));
+  if (!r) return notFound(c);
+  const v = readOffer(await c.req.parseBody());
+  const res = await createOffer(db, { id: r.id, seller_id: s.seller.id, status: r.status }, v, null);
+  if ('errors' in res) return page(c, <SellerRequestDetailPage conf={cfg(c.env)} me={s.me} r={r} msgs={await requestThread(db, r.id)} offer={await offerProps(db, s.seller.id, r.id, v)} errors={res.errors} />, 400);
+  await notify(c, r.buyer_id, { kind: 'request', title: `${s.seller.name} さんから専用オファーが届きました`, body: `商品・サービス: ${res.title}\n価格: ${yen(Number(v.price))}\n有効期限: ${offerDate(res.expires_at)}`, link: `/requests/${r.id}#offers` });
+  return c.redirect(`/seller/requests/${r.id}?m=offered#offers`);
+});
+
+seller.post('/seller/requests/:id{[0-9]{1,10}}/offers/:offer{[0-9]{1,10}}/withdraw', async (c) => {
+  const s = await needSeller(c);
+  if (s instanceof Response) return s;
+  const r = await findSReq(c.env.DB, s.seller.id, Number(c.req.param('id')));
+  if (!r) return notFound(c);
+  const ok = await withdrawOffer(c.env.DB, s.seller.id, r.id, Number(c.req.param('offer')));
+  if (ok) await notify(c, r.buyer_id, { kind: 'request', title: `${s.seller.name} さんが専用オファーを取り下げました`, link: `/requests/${r.id}#offers` });
+  return c.redirect(`/seller/requests/${r.id}${ok ? '?m=withdrawn' : ''}#offers`);
 });
 
 // ============================================================

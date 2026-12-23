@@ -5,6 +5,8 @@ import type { Category, ListingStatus, ListingType, Wish } from '../../lib/marke
 import { DETAIL_FIELDS, imageUrl, LISTING_TYPES, REQUEST_STATUS, STATUS_LABEL, THEMES, themeOf, TYPE_LABEL, TYPE_LONG_LABEL, yen } from '../../lib/market';
 import type { Member } from '../../lib/member';
 import type { Msg } from '../../lib/messages';
+import type { SellerOfferProps } from './offer';
+import { SellerOffers } from './offer';
 import { AccountLayout, Errors, Field, jst, requestOpen, Thread } from './member';
 import { Breadcrumbs, NoPaymentNote, PageHead, SiteLayout } from './parts';
 
@@ -374,7 +376,7 @@ export const SellerListingFormPage: FC<{ conf: Cfg; me: Member; v: ListingValues
 };
 
 // ---------- 届いた購入希望（出品者側） ----------
-export type SellerRequestRow = { id: number; status: string; message: string; created_at: string; listing_id: number; title: string; price: number; image_key: string | null; buyer_name: string };
+export type SellerRequestRow = { id: number; status: string; message: string; created_at: string; listing_id: number; title: string; price: number; image_key: string | null; buyer_name: string; offer_body?: string | null };
 /** 出品者が次に選べる状態 */
 export const SELLER_NEXT: Record<string, string[]> = { requested: ['accepted', 'declined'], accepted: ['in_progress', 'delivered', 'declined'], in_progress: ['delivered'], delivered: ['completed'] };
 const NEXT_LABEL: Record<string, string> = { accepted: '承諾する', declined: '辞退する', in_progress: '進行中にする', delivered: '納品・発送済みにする', completed: '完了にする' };
@@ -424,7 +426,7 @@ export const SellerRequestsPage: FC<{ conf: Cfg; me: Member; rows: SellerRequest
   </AccountLayout>
 );
 
-export const SellerRequestDetailPage: FC<{ conf: Cfg; me: Member; r: SellerRequestRow; msgs: Msg[]; notice?: string; errors?: string[] }> = ({ conf, me, r, msgs, notice, errors }) => (
+export const SellerRequestDetailPage: FC<{ conf: Cfg; me: Member; r: SellerRequestRow; msgs: Msg[]; offer: SellerOfferProps; notice?: string; errors?: string[] }> = ({ conf, me, r, msgs, offer, notice, errors }) => (
   <AccountLayout conf={conf} me={me} path={`/seller/requests/${r.id}`} title="購入希望の詳細" crumbs={[{ href: '/account', label: 'マイページ' }, { href: '/seller/requests', label: '届いた購入希望' }, { label: '詳細' }]} notice={notice} errors={errors}>
     <dl class="spec">
       <dt>状態</dt>
@@ -441,8 +443,17 @@ export const SellerRequestDetailPage: FC<{ conf: Cfg; me: Member; r: SellerReque
       <dd>{yen(r.price)}</dd>
       <dt>申込日時</dt>
       <dd>{jst(r.created_at)}</dd>
-      <dt>伝えられた内容</dt>
-      <dd class="prose">{r.message || '（なし）'}</dd>
+      {r.offer_body ? (
+        <>
+          <dt>専用オファーの内容</dt>
+          <dd class="prose">{r.offer_body}</dd>
+        </>
+      ) : (
+        <>
+          <dt>伝えられた内容</dt>
+          <dd class="prose">{r.message || '（なし）'}</dd>
+        </>
+      )}
     </dl>
     <NoPaymentNote />
     {(SELLER_NEXT[r.status] || []).length > 0 && (
@@ -456,6 +467,7 @@ export const SellerRequestDetailPage: FC<{ conf: Cfg; me: Member; r: SellerReque
       </form>
     )}
     <Thread msgs={msgs} mine="seller" names={{ buyer: `${r.buyer_name} さん`, admin: `${conf.siteName} 運営` }} action={`/seller/requests/${r.id}/messages`} closed={requestOpen(r.status) ? undefined : 'この購入希望は終了しているため、メッセージは送れません。'} title="購入希望者とのメッセージ" />
+    <SellerOffers {...offer} requestId={r.id} status={r.status} />
   </AccountLayout>
 );
 

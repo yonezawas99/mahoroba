@@ -48,7 +48,7 @@ async function extract() {
   const add = (texts, group) => { for (const t of units(texts)) if (!seen.has(t)) seen.set(t, group); };
   add(PATTERNS, 'ui');
   // 画面の状態によって出る文（エラー・完了の案内など）は、ソースの文字列から拾う
-  for (const f of ['src/lib/market.ts', 'src/lib/messages.ts', 'src/lib/member.ts', 'src/lib/images.ts', 'src/routes/member.tsx', 'src/routes/seller.tsx', 'src/views/site/parts.tsx', 'src/views/site/top.tsx', 'src/views/site/browse.tsx', 'src/views/site/column.tsx', 'src/views/site/member.tsx', 'src/views/site/seller.tsx']) {
+  for (const f of ['src/lib/market.ts', 'src/lib/messages.ts', 'src/lib/offers.ts', 'src/lib/member.ts', 'src/lib/images.ts', 'src/routes/member.tsx', 'src/routes/seller.tsx', 'src/views/site/parts.tsx', 'src/views/site/top.tsx', 'src/views/site/browse.tsx', 'src/views/site/column.tsx', 'src/views/site/member.tsx', 'src/views/site/seller.tsx', 'src/views/site/offer.tsx']) {
     const code = fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
     const lits = [...code.matchAll(/'((?:[^'\\\n]|\\.)*)'|(?<==)"([^"\n]*)"/g)].map((m) => m[1] ?? m[2]);
     const jsx = [...code.matchAll(/>\s*([^<>{}=;]+?)\s*</g)].map((m) => m[1].replace(/\s*\n\s*/g, ' '));

@@ -6,7 +6,9 @@ import type { Member } from '../../lib/member';
 import type { CardListing } from '../../lib/market';
 import type { Msg } from '../../lib/messages';
 import { MESSAGE_MAX } from '../../lib/messages';
+import type { Offer } from '../../lib/offers';
 import { imageUrl, REPORT_REASONS, REQUEST_STATUS, yen } from '../../lib/market';
+import { BuyerOffers } from './offer';
 import { Breadcrumbs, NoPaymentNote, PageHead, ProductCard, SiteLayout } from './parts';
 
 export const jst = (iso: string) => new Date(new Date(iso).getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ').replace(/-/g, '/');
@@ -385,7 +387,7 @@ export const FavoritesPage: FC<{ conf: Cfg; me: Member; items: CardListing[] }> 
   </AccountLayout>
 );
 
-export type RequestRow = { id: number; status: string; message: string; created_at: string; listing_id: number; title: string; price: number; image_key: string | null; seller_name: string; buyer_name?: string };
+export type RequestRow = { id: number; status: string; message: string; created_at: string; listing_id: number; title: string; price: number; image_key: string | null; seller_name: string; buyer_name?: string; offer_body?: string | null; has_offer?: number };
 
 export const RequestsPage: FC<{ conf: Cfg; me: Member; rows: RequestRow[]; next: number | null }> = ({ conf, me, rows, next }) => (
   <AccountLayout conf={conf} me={me} path="/requests" title="購入希望">
@@ -401,6 +403,7 @@ export const RequestsPage: FC<{ conf: Cfg; me: Member; rows: RequestRow[]; next:
                 <span class="request-row__meta">
                   {r.seller_name}・{yen(r.price)}・{jst(r.created_at)}
                 </span>
+                {!!r.has_offer && <span class="request-row__offer">専用オファーが届いています</span>}
               </span>
               <span class={`status status--${r.status}`}>{REQUEST_STATUS[r.status] || r.status}</span>
             </a>
@@ -428,7 +431,7 @@ export const RequestsPage: FC<{ conf: Cfg; me: Member; rows: RequestRow[]; next:
 /** やり取りを続けられる状態か（完了・辞退・キャンセル後は書き込めない） */
 export const requestOpen = (status: string): boolean => !['completed', 'declined', 'cancelled'].includes(status);
 
-export const RequestDetailPage: FC<{ conf: Cfg; me: Member; r: RequestRow; msgs: Msg[]; notice?: string; errors?: string[] }> = ({ conf, me, r, msgs, notice, errors }) => (
+export const RequestDetailPage: FC<{ conf: Cfg; me: Member; r: RequestRow; msgs: Msg[]; offers: Offer[]; notice?: string; errors?: string[] }> = ({ conf, me, r, msgs, offers, notice, errors }) => (
   <AccountLayout conf={conf} me={me} path={`/requests/${r.id}`} title="購入希望の詳細" crumbs={[{ href: '/account', label: 'マイページ' }, { href: '/requests', label: '購入希望' }, { label: '詳細' }]} notice={notice} errors={errors}>
     <dl class="spec">
       <dt>状態</dt>
@@ -445,10 +448,20 @@ export const RequestDetailPage: FC<{ conf: Cfg; me: Member; r: RequestRow; msgs:
       <dd>{yen(r.price)}</dd>
       <dt>申込日時</dt>
       <dd>{jst(r.created_at)}</dd>
-      <dt>伝えた内容</dt>
-      <dd class="prose">{r.message || '（なし）'}</dd>
+      {r.offer_body ? (
+        <>
+          <dt>専用オファーの内容</dt>
+          <dd class="prose">{r.offer_body}</dd>
+        </>
+      ) : (
+        <>
+          <dt>伝えた内容</dt>
+          <dd class="prose">{r.message || '（なし）'}</dd>
+        </>
+      )}
     </dl>
     <NoPaymentNote />
+    <BuyerOffers offers={offers} listingId={r.listing_id} status={r.status} />
     <Thread msgs={msgs} mine="buyer" names={{ seller: r.seller_name, admin: `${conf.siteName} 運営` }} action={`/requests/${r.id}/messages`} closed={requestOpen(r.status) ? undefined : 'この購入希望は終了しているため、メッセージは送れません。'} title="出品者とのメッセージ" />
     {r.status === 'requested' && (
       <form method="post" action={`/requests/${r.id}/cancel`}>

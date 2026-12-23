@@ -12,6 +12,7 @@ import { REPORT_REASONS, yen } from '../lib/market';
 import type { Member } from '../lib/member';
 import { cleanBody, overDailyLimit, requestThread } from '../lib/messages';
 import { notify } from '../lib/notify';
+import { acceptOffer, declineOffer, requestOffers } from '../lib/offers';
 import { adminEmails, checkToken, createMemberSession, destroyMemberSession, issueToken, loadMember, memberPasswordErrors } from '../lib/member';
 import { hashPassword, verifyPassword } from '../lib/password';
 import { sendMail } from '../lib/ses';
@@ -199,7 +200,7 @@ member.post('/password/new', async (c) => {
 });
 
 // ---------- マイページ ----------
-export const NOTICE: Record<string, string> = { sentmsg: 'メッセージを送りました。', notify: '通知の設定を保存しました。', welcome: '会員登録が完了しました。確認メールをお送りしましたので、メール内のリンクを開いてください。', sent: '確認メールを送信しました。', saved: '保存しました。', pw: 'パスワードを変更しました。', requested: '購入希望を送りました。', cancelled: '購入希望を取り消しました。' };
+export const NOTICE: Record<string, string> = { sentmsg: 'メッセージを送りました。', notify: '通知の設定を保存しました。', welcome: '会員登録が完了しました。確認メールをお送りしましたので、メール内のリンクを開いてください。', sent: '確認メールを送信しました。', saved: '保存しました。', pw: 'パスワードを変更しました。', requested: '購入希望を送りました。', cancelled: '購入希望を取り消しました。', offerok: 'オファーを受けました。', offerno: 'オファーを見送りました。', offerbad: 'このオファーは、期限切れか取り下げのため受けられません。' };
 
 member.get('/account', async (c) => {
   const me = await need(c);
@@ -281,6 +282,7 @@ member.post('/account/leave', async (c) => {
     db.prepare("UPDATE users SET email = ?, display_name = '退会した会員', password_hash = '', status = 'suspended', suspended_reason = '退会', suspended_at = ?, deleted_at = ?, updated_at = ? WHERE id = ?").bind(`deleted-${me.id}@invalid`, now, now, now, me.id),
     db.prepare("UPDATE sellers SET status = 'suspended', suspended_reason = '退会', updated_at = ? WHERE user_id = ?").bind(now, me.id),
     db.prepare("UPDATE purchase_requests SET status = 'cancelled', updated_at = ? WHERE buyer_id = ? AND status = 'requested'").bind(now, me.id),
+    db.prepare("UPDATE offers SET status = 'declined', responded_at = ? WHERE buyer_id = ? AND status = 'offered'").bind(now, me.id),
     db.prepare('DELETE FROM user_sessions WHERE user_id = ?').bind(me.id),
     db.prepare('DELETE FROM user_tokens WHERE user_id = ?').bind(me.id),
     db.prepare('DELETE FROM favorites WHERE user_id = ?').bind(me.id),
@@ -320,8 +322,10 @@ member.post('/favorites/toggle', async (c) => {
 });
 
 // ---------- 購入希望（決済なし。購入の意思を伝える仮の申し込み） ----------
-const REQ = `SELECT r.id, r.status, r.message, r.created_at, l.id AS listing_id, l.title, l.price, l.image_key, s.name AS seller_name
-   FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN sellers s ON s.id = r.seller_id`;
+// オファーを受けてできた購入希望は、価格をオファーのものにする
+const REQ = `SELECT r.id, r.status, r.message, r.created_at, l.id AS listing_id, l.title, COALESCE(o.price, l.price) AS price, o.body AS offer_body, l.image_key, s.name AS seller_name,
+        EXISTS (SELECT 1 FROM offers w WHERE w.request_id = r.id AND w.status = 'offered' AND w.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')) AS has_offer
+   FROM purchase_requests r JOIN listings l ON l.id = r.listing_id JOIN sellers s ON s.id = r.seller_id LEFT JOIN offers o ON o.id = r.offer_id`;
 type Item = { id: number; type: string; title: string; price: number; image_key: string | null; seller_id: number; seller_name: string; is_managed: number; seller_user_id: number | null };
 const findItem = (db: D1Database, id: number) =>
   db
@@ -390,7 +394,7 @@ member.get('/requests/:id{[0-9]{1,10}}', async (c) => {
   const me = await need(c);
   if (me instanceof Response) return me;
   const r = await c.env.DB.prepare(`${REQ} WHERE r.id = ? AND r.buyer_id = ?`).bind(Number(c.req.param('id')), me.id).first<RequestRow>();
-  return r ? page(c, <RequestDetailPage conf={cfg(c.env)} me={me} r={r} msgs={await requestThread(c.env.DB, r.id)} notice={NOTICE[c.req.query('m') || '']} />) : notFound(c);
+  return r ? page(c, <RequestDetailPage conf={cfg(c.env)} me={me} r={r} msgs={await requestThread(c.env.DB, r.id)} offers={await requestOffers(c.env.DB, r.id)} notice={NOTICE[c.req.query('m') || '']} />) : notFound(c);
 });
 
 // 購入希望者 → 出品者へのメッセージ
@@ -405,7 +409,7 @@ member.post('/requests/:id{[0-9]{1,10}}/messages', async (c) => {
   if (!requestOpen(r.status)) errors.push('この購入希望は終了しているため、メッセージは送れません。');
   else if (!body) errors.push('メッセージを入力してください');
   else if (await overDailyLimit(db, me.id)) errors.push('1 日に送れるメッセージの上限に達しました。時間をおいてからお試しください。');
-  if (errors.length || !body) return page(c, <RequestDetailPage conf={cfg(c.env)} me={me} r={r} msgs={await requestThread(db, r.id)} errors={errors} />, 400);
+  if (errors.length || !body) return page(c, <RequestDetailPage conf={cfg(c.env)} me={me} r={r} msgs={await requestThread(db, r.id)} offers={await requestOffers(db, r.id)} errors={errors} />, 400);
   await db.prepare("INSERT INTO messages (request_id, sender, author_user_id, body) VALUES (?, 'buyer', ?, ?)").bind(r.id, me.id, body).run();
   await notify(c, r.seller_user_id, { kind: 'message', title: `${me.display_name} さんからメッセージが届きました`, body: `「${r.title}」の購入希望について`, link: `/seller/requests/${r.id}#thread` });
   if (!r.seller_user_id || r.is_managed) {
@@ -426,6 +430,38 @@ member.post('/requests/:id{[0-9]{1,10}}/cancel', async (c) => {
   }
   return c.redirect(`/requests/${id}?m=cancelled`);
 });
+
+// ---------- 専用オファーへの返事 ----------
+const findOffer = (db: D1Database, id: number, buyerId: number) =>
+  db
+    .prepare('SELECT o.id, o.request_id, o.price, l.title, l.type, s.name AS seller_name, s.user_id AS seller_user_id, s.is_managed FROM offers o JOIN listings l ON l.id = o.listing_id JOIN sellers s ON s.id = o.seller_id WHERE o.id = ? AND o.buyer_id = ?')
+    .bind(id, buyerId)
+    .first<{ id: number; request_id: number; price: number; title: string; type: string; seller_name: string; seller_user_id: number | null; is_managed: number }>();
+
+for (const act of ['accept', 'decline'] as const) {
+  member.post(`/offers/:id{[0-9]{1,10}}/${act}`, async (c) => {
+    const me = await need(c);
+    if (me instanceof Response) return me;
+    const db = c.env.DB;
+    const o = await findOffer(db, Number(c.req.param('id')), me.id);
+    if (!o) return notFound(c);
+    const yes = act === 'accept';
+    // 物販は海外へ配送しないため、日本語以外のページからは受けられない
+    if (yes && o.type === 'goods' && c.env.LANG) return page(c, <JapanOnlyPage conf={cfg(c.env)} path={`/requests/${o.request_id}`} />, 400);
+    const res = yes ? await acceptOffer(db, me.id, o.id) : null;
+    const done = yes ? !!res?.isNew : await declineOffer(db, me.id, o.id);
+    const to = res?.requestId ?? o.request_id;
+    if (done) {
+      const title = `${me.display_name} さんが専用オファーを${yes ? '受けました' : '見送りました'}`;
+      await notify(c, o.seller_user_id, { kind: 'request', title, body: `商品・サービス: ${o.title}\n価格: ${yen(o.price)}`, link: `/seller/requests/${to}` });
+      if (!o.seller_user_id || o.is_managed) {
+        const conf = cfg(c.env);
+        c.executionCtx.waitUntil(adminEmails(db).then((mails) => (mails.length ? sendMail(c.env, { to: mails, subject: `【${conf.siteName} 管理】${title}`, text: `商品・サービス: ${o.title}\n出品者: ${o.seller_name}\n価格: ${yen(o.price)}\n\n${conf.siteUrl}/mahoroba_admin/requests/${to}` }) : null)));
+      }
+    }
+    return c.redirect(`/requests/${to}?m=${yes ? (res ? 'offerok' : 'offerbad') : 'offerno'}`);
+  });
+}
 
 // ---------- お問い合わせ ----------
 const SUBJECT_PRESET: Record<string, string> = { seller: '出品について' };
